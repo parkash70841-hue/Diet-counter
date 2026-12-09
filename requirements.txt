@@ -1,4 +1,4 @@
-flask
-google-genai
-pillow
-gunicorn
+flask>=3.0,<4
+google-genai>=1.0
+pillow>=10.0
+gunicorn>=22.0
