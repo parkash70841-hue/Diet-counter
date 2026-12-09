@@ -8,7 +8,7 @@ from google import genai
 app = Flask(__name__)
 
 # Rotate this key in aistudio.google.com before deploying publicly
-API_KEY = "AQ.Ab8RN6I_-zRwHEA79CDN2nJZ_riqg4BDUtzUbIh32GkXv5Z7oQ"
+API_KEY = "AQ.Ab8RN6LkCTsQDv3QMDrVyAy4bdJRqHt_vW2TytfkRZ-ffYMpAQ"
 client = genai.Client(api_key=API_KEY)
 
 html_content = '''<!DOCTYPE html>
