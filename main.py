@@ -644,6 +644,330 @@ html_content = '''<!DOCTYPE html>
             margin-top: -26px;
             box-shadow: 0 6px 20px rgba(239, 68, 68, 0.45);
             border: 4px solid var(--bg-dark);
+            cursor: pointer;eaders */
+        .container {
+            padding: 0.3rem 5%;
+            max-width: 540px;
+            margin: 0 auto;
+            width: 100%;
+        }
+        .sec-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin: 1rem 0 0.6rem;
+        }
+        .sec-title {
+            font-size: 1.12rem;
+            font-weight: 800;
+            letter-spacing: -0.2px;
+        }
+        .sec-more {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .card {
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 20px;
+            padding: 1.2rem;
+            margin-bottom: 0.85rem;
+            width: 100%;
+        }
+
+        /* Budget Gauge (ALIGNED 3-COLUMN ROW) */
+        .budget-row {
+            display: grid;
+            grid-template-columns: 72px 1fr 72px;
+            align-items: center;
+            text-align: center;
+            gap: 0.25rem;
+        }
+        .side-stat-val {
+            font-size: 1.3rem;
+            font-weight: 800;
+            margin: 0.2rem 0;
+        }
+        .gauge-wrap {
+            position: relative;
+            width: 184px;
+            height: 104px;
+            margin: 0 auto;
+            overflow: hidden;
+        }
+        .gauge-arc {
+            width: 184px;
+            height: 184px;
+            border-radius: 50%;
+            border: 13px solid #27272a;
+            border-top-color: var(--accent-red);
+            border-left-color: var(--accent-red);
+            transform: rotate(45deg);
+        }
+        .gauge-center {
+            position: absolute;
+            bottom: 2px;
+            left: 0;
+            width: 100%;
+            text-align: center;
+        }
+        .goal-pill {
+            background: var(--card-inner);
+            border: 1px solid var(--border);
+            color: #fff;
+            padding: 0.42rem 1rem;
+            border-radius: 22px;
+            font-size: 0.8rem;
+            font-weight: 700;
+            display: inline-block;
+            margin: 0.75rem auto 1.05rem;
+            cursor: pointer;
+        }
+
+        /* Macros */
+        .macro-row {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 0.75rem;
+            border-top: 1px solid var(--border);
+            padding-top: 0.95rem;
+            text-align: left;
+        }
+        .m-title { font-size: 0.76rem; color: var(--text-muted); margin-bottom: 0.2rem; }
+        .m-nums { font-size: 0.84rem; font-weight: 800; margin-bottom: 0.35rem; }
+        .m-bar { height: 5px; background: #27272a; border-radius: 5px; overflow: hidden; }
+        .m-fill { height: 100%; width: 0%; transition: width 0.35s ease; }
+
+        /* EATEN HERO CARD */
+        .eaten-hero-card {
+            background: linear-gradient(180deg, #b91c1c 0%, #450a0a 100%);
+            border: 1px solid rgba(239, 68, 68, 0.45);
+            border-radius: 22px;
+            padding: 1.4rem 1.2rem;
+            text-align: center;
+            margin-bottom: 0.85rem;
+            position: relative;
+            overflow: hidden;
+        }
+        .eaten-hero-card::after {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            left: -10%;
+            width: 120%;
+            height: 52%;
+            background: rgba(9, 9, 11, 0.35);
+            border-radius: 50% 50% 0 0;
+            pointer-events: none;
+        }
+        .log-now-btn {
+            position: relative;
+            z-index: 2;
+            background: #09090b;
+            color: #fff;
+            border: 1px solid rgba(255,255,255,0.12);
+            width: 82%;
+            max-width: 260px;
+            padding: 0.85rem 1.2rem;
+            border-radius: 30px;
+            font-size: 0.95rem;
+            font-weight: 800;
+            cursor: pointer;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.45);
+        }
+
+        /* BURNED WORKOUT BUTTON */
+        .workout-wide-btn {
+            width: 100%;
+            background: rgba(239, 68, 68, 0.14);
+            border: 1px solid rgba(239, 68, 68, 0.35);
+            color: var(--accent-red);
+            padding: 0.8rem;
+            border-radius: 24px;
+            font-size: 0.88rem;
+            font-weight: 800;
+            cursor: pointer;
+            margin-top: 0.85rem;
+        }
+
+        /* WATER GLASSES */
+        .cups-grid {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            gap: 0.4rem;
+            margin: 1rem 0 0.8rem;
+        }
+        .water-cup {
+            height: 40px;
+            background: #e4e4e7;
+            border-radius: 3px 3px 8px 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--accent-red);
+            font-weight: 900;
+            font-size: 1rem;
+            cursor: pointer;
+        }
+        .water-cup.filled {
+            background: var(--accent-red);
+            color: #fff;
+        }
+
+        /* WEIGHT CARD & + Update Weight PILL */
+        .update-weight-pill {
+            background: rgba(239, 68, 68, 0.16);
+            border: 1px solid rgba(239, 68, 68, 0.4);
+            color: var(--accent-red);
+            padding: 0.55rem 0.95rem;
+            border-radius: 22px;
+            font-size: 0.82rem;
+            font-weight: 800;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        /* Transformation Mini Calendar */
+        .cal-timeline-box {
+            background: var(--card-inner);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 0.9rem;
+            margin-top: 0.9rem;
+        }
+        .mini-cal-grid {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: 0.25rem;
+            margin-top: 0.65rem;
+            text-align: center;
+        }
+        .mc-head { font-size: 0.65rem; color: var(--text-muted); font-weight: 700; }
+        .mc-day {
+            font-size: 0.72rem;
+            padding: 0.32rem 0;
+            border-radius: 7px;
+            background: rgba(255,255,255,0.03);
+            color: var(--text-muted);
+            font-weight: 600;
+        }
+        .mc-day.today { border: 1px solid #fff; color: #fff; font-weight: 800; }
+        .mc-day.target { background: var(--accent-red); color: #fff; font-weight: 900; }
+
+        /* Buttons & Meal Rows */
+        .btn-3d {
+            background: var(--accent-red);
+            color: #fff;
+            border: none;
+            width: 100%;
+            padding: 0.9rem;
+            border-radius: 14px;
+            font-size: 0.95rem;
+            font-weight: 800;
+            cursor: pointer;
+            box-shadow: 0 4px 0 var(--accent-red-dark);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+        }
+        .btn-3d:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--accent-red-dark); }
+
+        .meal-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 0.6rem;
+            padding: 0.85rem 0;
+            border-bottom: 1px solid var(--border);
+        }
+        .meal-row:last-child { border-bottom: none; }
+        .qty-stepper {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.55rem;
+            background: var(--card-inner);
+            border: 1px solid var(--border);
+            border-radius: 22px;
+            padding: 0.25rem 0.55rem;
+            margin-top: 0.4rem;
+        }
+        .qty-step-btn {
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            border: none;
+            background: #27272a;
+            color: #fff;
+            font-weight: 900;
+            font-size: 1rem;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .qty-step-btn:active { background: var(--accent-red); }
+        .del-meal-btn {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            background: rgba(239,68,68,0.12);
+            border: 1px solid rgba(239,68,68,0.25);
+            color: var(--accent-red);
+            font-size: 1.15rem;
+            font-weight: 800;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        /* Views */
+        .view-section { display: none; }
+        .view-section.active { display: block; }
+
+        /* 5-TAB BOTTOM NAVIGATION BAR */
+        .bottom-nav {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            width: 100%;
+            height: 68px;
+            background: #0d0d10;
+            border-top: 1px solid var(--border);
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+            z-index: 90;
+        }
+        .nav-btn {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 0.25rem;
+            color: var(--text-muted);
+            text-decoration: none;
+            font-size: 0.7rem;
+            font-weight: 600;
+            width: 60px;
+        }
+        .nav-btn.active { color: var(--accent-red); }
+        .cam-fab {
+            width: 58px;
+            height: 58px;
+            background: var(--accent-red);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #fff;
+            margin-top: -26px;
+            box-shadow: 0 6px 20px rgba(239, 68, 68, 0.45);
+            border: 4px solid var(--bg-dark);
             cursor: pointer;
             justify-content: space-between;
             align-items: center;
