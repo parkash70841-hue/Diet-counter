@@ -53,6 +53,16 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
             touch-action: manipulation;
         }
 
+        /* Off-screen file input so mobile browsers/WebViews always allow programmatic clicks */
+        #camInput {
+            position: fixed;
+            left: -9999px;
+            top: 0;
+            width: 1px;
+            height: 1px;
+            opacity: 0.001;
+        }
+
         /* TOAST & NETWORK BAR */
         #toast {
             position: fixed;
@@ -673,26 +683,38 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
         @keyframes spin { to { transform: rotate(360deg); } }
         .page { display: none; }
         .page.active { display: block; }
+
+        /* CREATOR FOOTER WITH INSTAGRAM ICON */
         .footer-credit { text-align: center; padding: 1rem 0 0.5rem; }
         .footer-credit a {
             display: inline-flex;
             align-items: center;
-            gap: 0.45rem;
+            gap: 0.5rem;
             background: var(--surface);
             border: 1px solid var(--border);
             color: #fff;
             text-decoration: none;
-            padding: 0.45rem 0.95rem;
+            padding: 0.48rem 1rem;
             border-radius: 999px;
-            font-size: 0.78rem;
+            font-size: 0.8rem;
             font-weight: 700;
+        }
+        .ig-icon-wrap {
+            width: 20px;
+            height: 20px;
+            border-radius: 6px;
+            background: radial-gradient(circle at 30% 107%, #fdf497 0%, #fdf497 5%, #fd5949 45%, #d6249f 60%, #285AEB 90%);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
         }
     </style>
 </head>
 <body>
 
     <div id="toast">Saved!</div>
-    <input type="file" id="camInput" accept="image/*" capture="environment" style="display:none;">
+    <input type="file" id="camInput" accept="image/*" capture="environment">
 
     <div id="setupScreen">
         <div class="setup-card">
@@ -846,8 +868,10 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
 
             <div class="footer-credit">
                 <a href="https://instagram.com/prksh.fitness" target="_blank">
-                    <span class="ig-badge" style="width:18px; height:18px;"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4"><rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path></svg></span>
-                    Built by prksh.fitness
+                    <span class="ig-icon-wrap">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4"><rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line></svg>
+                    </span>
+                    <span>Built by prksh.fitness</span>
                 </a>
             </div>
         </div>
@@ -872,13 +896,23 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
     <div class="overlay" id="foodOverlay">
         <div class="sheet">
             <div style="width:40px; height:4px; background:#3f3f46; border-radius:4px; margin:0 auto 1rem;"></div>
-            <div class="search-bar"><span style="color:var(--muted);">🔍</span><input type="text" id="foodSearch" placeholder="Search any food (e.g. Aloo Paratha, Whey)..."><button type="button" id="btnClearSearch" style="display:none; background:none; border:none; color:var(--muted); font-size:1.2rem; cursor:pointer;">&times;</button></div>
-            <div class="tabs-row"><div class="tab-opt active" data-tab="forYou">👍 For You</div><div class="tab-opt" data-tab="history">History</div><div class="tab-opt" data-tab="myFood">My Food</div><div class="tab-opt" data-tab="quick">Quick Log</div></div>
+            <div class="search-bar">
+                <span style="color:var(--muted);">🔍</span>
+                <input type="text" id="foodSearch" placeholder="Search any food & press Enter (e.g. Rajma Chawal, Oats)...">
+                <button type="button" id="btnSearchGo" style="background:var(--red); color:#fff; border:none; border-radius:999px; padding:0.35rem 0.7rem; font-size:0.75rem; font-weight:800; cursor:pointer; flex-shrink:0;">AI Find</button>
+                <button type="button" id="btnClearSearch" style="display:none; background:none; border:none; color:var(--muted); font-size:1.2rem; cursor:pointer;">&times;</button>
+            </div>
+            <div class="tabs-row">
+                <div class="tab-opt active" data-tab="forYou">👍 For You</div>
+                <div class="tab-opt" data-tab="manual">✍️ Manual Add</div>
+                <div class="tab-opt" data-tab="history">History</div>
+                <div class="tab-opt" data-tab="myFood">My Food</div>
+            </div>
             <div class="quick-actions">
                 <div class="qa-card" id="qaScan"><span>🍏</span><span>Scan food</span></div>
-                <div class="qa-card" id="qaBarcode"><span>║▌║</span><span>Barcode</span></div>
+                <div class="qa-card" id="qaManual"><span>✍️</span><span>Manual Add</span></div>
                 <div class="qa-card" id="qaSay"><span>🎙️</span><span>Say Food</span></div>
-                <div class="qa-card" id="qaQuick"><span>⚡</span><span>Quick Log</span></div>
+                <div class="qa-card" id="qaBarcode"><span>║▌║</span><span>Label</span></div>
             </div>
             <div id="sheetListArea"></div>
         </div>
@@ -936,6 +970,19 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
                 el.innerText = msg;
                 el.classList.add('visible');
                 setTimeout(function() { el.classList.remove('visible'); }, 2300);
+            }
+
+            function triggerCameraPicker() {
+                var inp = document.getElementById('camInput');
+                if (!inp) return;
+                inp.value = '';
+                if (typeof inp.showPicker === 'function') {
+                    try {
+                        inp.showPicker();
+                        return;
+                    } catch (err) {}
+                }
+                inp.click();
             }
 
             function updateNetStatus() {
@@ -1239,7 +1286,7 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
             document.getElementById('navProgress').addEventListener('click', function() { showPage('pageHistory', 'navProgress'); });
             document.getElementById('navRecipes').addEventListener('click', function() { openFoodSheet('forYou'); });
             document.getElementById('navFasting').addEventListener('click', openWorkoutSheet);
-            document.getElementById('fabCamera').addEventListener('click', function() { document.getElementById('camInput').click(); });
+            document.getElementById('fabCamera').addEventListener('click', triggerCameraPicker);
             ['btnModeBadge', 'btnEditGoal', 'btnUpdateWeight', 'btnWeightMore'].forEach(function(id) {
                 document.getElementById(id).addEventListener('click', function() { openSetup(profile); });
             });
@@ -1258,17 +1305,111 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
             document.querySelectorAll('.tab-opt').forEach(function(t) {
                 t.addEventListener('click', function() { renderSheetTab(t.dataset.tab); });
             });
-            document.getElementById('qaScan').addEventListener('click', function() { closeFoodSheet(); document.getElementById('camInput').click(); });
-            document.getElementById('qaBarcode').addEventListener('click', function() { renderSheetTab('barcode'); });
+            document.getElementById('qaScan').addEventListener('click', function() { closeFoodSheet(); triggerCameraPicker(); });
+            document.getElementById('qaManual').addEventListener('click', function() { renderSheetTab('manual'); });
             document.getElementById('qaSay').addEventListener('click', function() { renderSheetTab('sayFood'); });
-            document.getElementById('qaQuick').addEventListener('click', function() { renderSheetTab('quick'); });
+            document.getElementById('qaBarcode').addEventListener('click', function() { closeFoodSheet(); triggerCameraPicker(); });
+
+            function renderManualForm(area, defaultName) {
+                area.innerHTML = '<div style="background:var(--surface-2); border:1px solid var(--border); padding:1rem; border-radius:16px;">' +
+                    '<div style="font-weight:800; font-size:0.95rem; margin-bottom:0.3rem;">✍️ Manual Food Entry & Quantity</div>' +
+                    '<p style="font-size:0.76rem; color:var(--muted); margin-bottom:0.8rem;">Type any food name & macros (or tap AI Auto-Fill) and adjust quantity before logging.</p>' +
+                    '<div style="display:flex; gap:0.45rem; margin-bottom:0.6rem;">' +
+                        '<input type="text" id="qlName" class="field-inp" value="' + (defaultName || '') + '" placeholder="Food Name (e.g. Paneer Tikka, Dal, Oats)" style="margin-bottom:0; flex:1;">' +
+                        '<button type="button" id="btnAiFillManual" style="background:var(--red-soft); border:1px solid rgba(239,68,68,0.4); color:var(--red); padding:0 0.75rem; border-radius:12px; font-size:0.76rem; font-weight:800; cursor:pointer; white-space:nowrap;">✦ AI Fill</button>' +
+                    '</div>' +
+                    '<div style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem; margin-top:0.6rem;">' +
+                        '<input type="number" id="qlCal" class="field-inp" placeholder="Calories per 1x (kcal)" style="margin-bottom:0.5rem;">' +
+                        '<input type="number" id="qlProt" class="field-inp" placeholder="Protein per 1x (g)" style="margin-bottom:0.5rem;">' +
+                        '<input type="number" id="qlCarb" class="field-inp" placeholder="Carbs per 1x (g)" style="margin-bottom:0.5rem;">' +
+                        '<input type="number" id="qlFat" class="field-inp" placeholder="Fats per 1x (g)" style="margin-bottom:0.5rem;">' +
+                    '</div>' +
+                    '<div style="display:flex; align-items:center; justify-content:space-between; background:var(--bg); border:1px solid var(--border); padding:0.55rem 0.75rem; border-radius:12px; margin:0.6rem 0 0.85rem;">' +
+                        '<span style="font-size:0.82rem; color:var(--muted); font-weight:700;">Quantity:</span>' +
+                        '<div class="stepper-box" style="margin-top:0;">' +
+                            '<button type="button" class="step-btn" id="manQtyDec">−</button>' +
+                            '<span id="manQtyLabel" style="font-size:0.86rem; font-weight:900; min-width:36px; text-align:center;">1x</span>' +
+                            '<button type="button" class="step-btn" id="manQtyInc">+</button>' +
+                        '</div>' +
+                    '</div>' +
+                    '<button type="button" id="btnPreviewManual" class="btn-soft-red" style="margin-top:0; margin-bottom:0.6rem;">Adjust & Preview Item</button>' +
+                    '<button type="button" id="btnSubmitQuick" class="btn-primary">+ Save & Log to Daily Tracker</button>' +
+                '</div>';
+
+                var manQty = 1;
+                function syncManQty() {
+                    document.getElementById('manQtyLabel').innerText = manQty + 'x';
+                }
+                document.getElementById('manQtyDec').addEventListener('click', function() {
+                    manQty = Math.max(0.5, Math.round((manQty - 0.5) * 10) / 10);
+                    syncManQty();
+                });
+                document.getElementById('manQtyInc').addEventListener('click', function() {
+                    manQty = Math.round((manQty + 0.5) * 10) / 10;
+                    syncManQty();
+                });
+
+                document.getElementById('btnAiFillManual').addEventListener('click', async function() {
+                    var nm = document.getElementById('qlName').value.trim();
+                    if (!nm) { toast('Type a food name first'); return; }
+                    var fillBtn = document.getElementById('btnAiFillManual');
+                    fillBtn.innerText = '...';
+                    try {
+                        var res = await safeFetch('/parse_text_food', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ text: nm })
+                        });
+                        var data = await res.json();
+                        var first = (data.items && data.items[0]) || data;
+                        if (first && !data.error) {
+                            document.getElementById('qlCal').value = first.calories || 0;
+                            document.getElementById('qlProt').value = first.protein || 0;
+                            document.getElementById('qlCarb').value = first.carbs || 0;
+                            document.getElementById('qlFat').value = first.fats || 0;
+                            toast('AI filled macros for ' + nm);
+                        }
+                    } catch (e) {
+                        toast('Could not auto-fill — enter macros manually');
+                    }
+                    fillBtn.innerText = '✦ AI Fill';
+                });
+
+                function readManualItem() {
+                    var name = document.getElementById('qlName').value.trim();
+                    var cal = Number(document.getElementById('qlCal').value || 0);
+                    var prot = Number(document.getElementById('qlProt').value || 0);
+                    var carb = Number(document.getElementById('qlCarb').value || 0);
+                    var fat = Number(document.getElementById('qlFat').value || 0);
+                    if (!name || cal <= 0) {
+                        toast('Enter food name and calories');
+                        return null;
+                    }
+                    return { name: name, calories: cal, protein: prot, carbs: carb, fats: fat, qty: manQty };
+                }
+
+                document.getElementById('btnPreviewManual').addEventListener('click', function() {
+                    var it = readManualItem();
+                    if (it) openMultiAdjuster([it]);
+                });
+
+                document.getElementById('btnSubmitQuick').addEventListener('click', function() {
+                    var it = readManualItem();
+                    if (!it) return;
+                    customFoods.unshift({ name: it.name, calories: it.calories, protein: it.protein, carbs: it.carbs, fats: it.fats });
+                    pushMeal(it, it.qty);
+                    closeFoodSheet();
+                });
+            }
 
             function renderSheetTab(tab) {
                 document.querySelectorAll('.tab-opt').forEach(function(t) { t.classList.toggle('active', t.dataset.tab === tab); });
                 var area = document.getElementById('sheetListArea');
                 if (tab === 'forYou') drawPresetList(customFoods.concat(DEFAULT_FOODS));
-                else if (tab === 'myFood') {
-                    if (!customFoods.length) area.innerHTML = '<p style="text-align:center; color:var(--muted); font-size:0.84rem; padding:1rem 0;">No custom foods yet.</p>';
+                else if (tab === 'manual') {
+                    renderManualForm(area, document.getElementById('foodSearch').value.trim());
+                } else if (tab === 'myFood') {
+                    if (!customFoods.length) area.innerHTML = '<p style="text-align:center; color:var(--muted); font-size:0.84rem; padding:1rem 0;">No custom foods yet. Use Manual Add to save one.</p>';
                     else drawPresetList(customFoods);
                 } else if (tab === 'history') {
                     var past = [];
@@ -1285,25 +1426,12 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
                     });
                     if (!past.length) area.innerHTML = '<p style="text-align:center; color:var(--muted); font-size:0.84rem; padding:1rem 0;">No meal history yet.</p>';
                     else drawPresetList(past.slice(-12).reverse());
-                } else if (tab === 'quick') {
-                    area.innerHTML = '<div style="background:var(--surface-2); border:1px solid var(--border); padding:1rem; border-radius:16px;"><div style="font-weight:800; font-size:0.95rem; margin-bottom:0.8rem;">⚡ Quick Log Custom Food</div><input type="text" id="qlName" class="field-inp" placeholder="Food Name" style="margin-bottom:0.6rem;"><div style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem;"><input type="number" id="qlCal" class="field-inp" placeholder="Calories" style="margin-bottom:0.6rem;"><input type="number" id="qlProt" class="field-inp" placeholder="Protein (g)" style="margin-bottom:0.6rem;"><input type="number" id="qlCarb" class="field-inp" placeholder="Carbs (g)" style="margin-bottom:0.6rem;"><input type="number" id="qlFat" class="field-inp" placeholder="Fats (g)" style="margin-bottom:0.6rem;"></div><div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:0.8rem;"><span style="font-size:0.82rem; color:var(--muted); font-weight:600;">Quantity:</span><input type="number" id="qlQty" value="1" step="0.5" min="0.5" style="width:80px; background:var(--bg); border:1px solid var(--border); color:#fff; padding:0.45rem; border-radius:10px; text-align:center; font-weight:700;"></div><button type="button" id="btnSubmitQuick" class="btn-primary">+ Add to Daily Log</button></div>';
-                    document.getElementById('btnSubmitQuick').addEventListener('click', function() {
-                        var name = document.getElementById('qlName').value.trim(), cal = Number(document.getElementById('qlCal').value || 0);
-                        if (!name || cal <= 0) { toast('Enter food name and calories'); return; }
-                        var item = { name: name, calories: cal, protein: Number(document.getElementById('qlProt').value || 0), carbs: Number(document.getElementById('qlCarb').value || 0), fats: Number(document.getElementById('qlFat').value || 0) };
-                        customFoods.unshift(item);
-                        pushMeal(item, Number(document.getElementById('qlQty').value || 1));
-                        closeFoodSheet();
-                    });
                 } else if (tab === 'sayFood') {
-                    area.innerHTML = '<div style="background:var(--surface-2); border:1px solid var(--border); padding:1rem; border-radius:16px;"><div style="font-weight:800; font-size:0.95rem; margin-bottom:0.3rem;">🎙️ Say or Type Your Meal</div><p style="font-size:0.78rem; color:var(--muted); margin-bottom:0.8rem;">AI separates each food item so you can customize quantities.</p><input type="text" id="sayInp" class="field-inp" placeholder="e.g. 2 paneer paratha with 1 cup curd" style="margin-bottom:0.7rem;"><button type="button" id="btnRunSay" class="btn-primary">Calculate & Preview Items</button></div>';
+                    area.innerHTML = '<div style="background:var(--surface-2); border:1px solid var(--border); padding:1rem; border-radius:16px;"><div style="font-weight:800; font-size:0.95rem; margin-bottom:0.3rem;">🎙️ Describe Any Food</div><p style="font-size:0.78rem; color:var(--muted); margin-bottom:0.8rem;">AI finds any food you type and lets you adjust every item\'s quantity.</p><input type="text" id="sayInp" class="field-inp" placeholder="e.g. 2 paneer paratha with 1 cup curd" style="margin-bottom:0.7rem;"><button type="button" id="btnRunSay" class="btn-primary">Find Food & Adjust Quantity</button></div>';
                     document.getElementById('btnRunSay').addEventListener('click', function() {
                         var q = document.getElementById('sayInp').value.trim();
                         if (q) runTextFoodAI(q);
                     });
-                } else if (tab === 'barcode') {
-                    area.innerHTML = '<div style="background:var(--surface-2); border:1px solid var(--border); padding:1rem; border-radius:16px; text-align:center;"><div style="font-weight:800; font-size:0.95rem; margin-bottom:0.3rem;">║▌║ Scan Nutrition Label</div><p style="font-size:0.78rem; color:var(--muted); margin-bottom:0.8rem;">Snap a photo of any nutrition label to extract macros.</p><button type="button" id="btnOpenLabelCam" class="btn-primary">Open Camera Scanner</button></div>';
-                    document.getElementById('btnOpenLabelCam').addEventListener('click', function() { closeFoodSheet(); document.getElementById('camInput').click(); });
                 }
             }
 
@@ -1311,7 +1439,13 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
                 query = query || '';
                 visiblePresets = list;
                 var area = document.getElementById('sheetListArea');
-                var html = query.trim().length > 0 ? '<div class="preset-card" style="border-color:rgba(239,68,68,0.45); background:rgba(239,68,68,0.08);" id="aiSearchRow"><div><div style="font-weight:800; font-size:0.88rem;">✦ Search AI for "' + query + '"</div><div style="font-size:0.74rem; color:var(--muted);">Get instant calories & macros</div></div><button type="button" class="add-circle" style="background:var(--red); color:#fff;">&rarr;</button></div>' : '';
+                var html = '';
+                if (query.trim().length > 0) {
+                    html += '<div class="preset-card" style="border-color:rgba(239,68,68,0.45); background:rgba(239,68,68,0.08);" id="aiSearchRow"><div><div style="font-weight:800; font-size:0.88rem;">✦ AI Find Any Food: "' + query + '"</div><div style="font-size:0.74rem; color:var(--muted);">Look up nutrition & adjust quantity</div></div><button type="button" class="add-circle" style="background:var(--red); color:#fff;">&rarr;</button></div>';
+                }
+                if (list.length === 0 && query.trim().length > 0) {
+                    html += '<p style="text-align:center; color:var(--muted); font-size:0.8rem; padding:0.5rem 0;">Not in saved list — tap <strong>AI Find</strong> above to look up "' + query + '".</p>';
+                }
                 html += list.map(function(item, i) {
                     return '<div class="preset-card" data-pidx="' + i + '"><div style="flex:1; cursor:pointer;"><div style="font-weight:700; font-size:0.88rem;">' + item.name + '</div><div style="font-size:0.74rem; color:var(--muted); margin-top:0.15rem;"><span style="color:var(--red);">✔</span> ' + item.calories + ' kcal • P: ' + item.protein + 'g • C: ' + item.carbs + 'g • F: ' + item.fats + 'g</div></div><button type="button" class="add-circle">+</button></div>';
                 }).join('');
@@ -1326,6 +1460,13 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
                 var item = visiblePresets[Number(card.dataset.pidx)];
                 if (item) openMultiAdjuster([item]);
             });
+
+            function runSearchQuery() {
+                var q = document.getElementById('foodSearch').value.trim();
+                if (!q) { toast('Type any food name to search'); return; }
+                runTextFoodAI(q);
+            }
+
             document.getElementById('foodSearch').addEventListener('input', function(e) {
                 var q = e.target.value;
                 document.getElementById('btnClearSearch').style.display = q.length > 0 ? 'block' : 'none';
@@ -1334,6 +1475,13 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
                 });
                 drawPresetList(filtered, q);
             });
+            document.getElementById('foodSearch').addEventListener('keydown', function(e) {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    runSearchQuery();
+                }
+            });
+            document.getElementById('btnSearchGo').addEventListener('click', runSearchQuery);
             document.getElementById('btnClearSearch').addEventListener('click', function() {
                 document.getElementById('foodSearch').value = '';
                 document.getElementById('btnClearSearch').style.display = 'none';
@@ -1372,7 +1520,7 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
                 pendingItems = items.map(function(it) {
                     return { name: it.name, calories: Number(it.calories || 0), protein: Number(it.protein || 0), carbs: Number(it.carbs || 0), fats: Number(it.fats || 0), qty: Number(it.qty || 1) };
                 });
-                openModal(pendingItems.length > 1 ? 'Detected ' + pendingItems.length + ' Items' : pendingItems[0].name, false);
+                openModal(pendingItems.length > 1 ? 'Adjust ' + pendingItems.length + ' Food Quantities' : 'Adjust Quantity • ' + pendingItems[0].name, false);
                 drawPendingItems();
             }
 
@@ -1384,7 +1532,7 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
                     return '<div style="background:var(--surface-2); border:1px solid var(--border); border-radius:14px; padding:0.85rem; margin-bottom:0.65rem;"><div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.5rem;"><div><div style="font-weight:800; font-size:0.92rem;">' + it.name + '</div><div style="font-size:0.74rem; color:var(--muted); margin-top:0.15rem;"><strong style="color:var(--red);">' + c + ' kcal</strong> • P: ' + p + 'g • C: ' + cb + 'g • F: ' + f + 'g</div></div><div class="stepper-box" style="margin-top:0;"><button type="button" class="step-btn" data-pact="dec" data-pidx="' + idx + '">−</button><span style="font-size:0.82rem; font-weight:800; min-width:34px; text-align:center;">' + it.qty + 'x</span><button type="button" class="step-btn" data-pact="inc" data-pidx="' + idx + '">+</button></div></div></div>';
                 }).join('');
                 var body = document.getElementById('modalContent');
-                body.innerHTML = '<p style="font-size:0.78rem; color:var(--muted); margin-bottom:0.75rem;">Adjust each food quantity separately before logging:</p><div id="pendingListWrap">' + rows + '</div><div style="display:grid; grid-template-columns:repeat(4,1fr); gap:0.5rem; text-align:center; background:#18181d; border:1px solid rgba(239,68,68,0.3); padding:0.75rem; border-radius:12px; margin:0.85rem 0 1rem;"><div><div style="font-size:0.68rem; color:var(--muted);">Total Cal</div><strong>' + Math.round(tCal) + '</strong></div><div><div style="font-size:0.68rem; color:var(--muted);">Protein</div><strong style="color:var(--red);">' + (Math.round(tProt*10)/10) + 'g</strong></div><div><div style="font-size:0.68rem; color:var(--muted);">Carbs</div><strong>' + (Math.round(tCarb*10)/10) + 'g</strong></div><div><div style="font-size:0.68rem; color:var(--muted);">Fats</div><strong>' + (Math.round(tFat*10)/10) + 'g</strong></div></div><button type="button" id="btnConfirmPending" class="btn-primary">+ Log ' + pendingItems.length + ' Item' + (pendingItems.length > 1 ? 's' : '') + ' (' + Math.round(tCal) + ' kcal)</button>';
+                body.innerHTML = '<p style="font-size:0.78rem; color:var(--muted); margin-bottom:0.75rem;">Adjust each food quantity (− / +) before logging to your daily tracker:</p><div id="pendingListWrap">' + rows + '</div><div style="display:grid; grid-template-columns:repeat(4,1fr); gap:0.5rem; text-align:center; background:#18181d; border:1px solid rgba(239,68,68,0.3); padding:0.75rem; border-radius:12px; margin:0.85rem 0 1rem;"><div><div style="font-size:0.68rem; color:var(--muted);">Total Cal</div><strong>' + Math.round(tCal) + '</strong></div><div><div style="font-size:0.68rem; color:var(--muted);">Protein</div><strong style="color:var(--red);">' + (Math.round(tProt*10)/10) + 'g</strong></div><div><div style="font-size:0.68rem; color:var(--muted);">Carbs</div><strong>' + (Math.round(tCarb*10)/10) + 'g</strong></div><div><div style="font-size:0.68rem; color:var(--muted);">Fats</div><strong>' + (Math.round(tFat*10)/10) + 'g</strong></div></div><button type="button" id="btnConfirmPending" class="btn-primary">+ Log ' + pendingItems.length + ' Item' + (pendingItems.length > 1 ? 's' : '') + ' (' + Math.round(tCal) + ' kcal)</button>';
                 document.getElementById('pendingListWrap').addEventListener('click', function(e) {
                     var btn = e.target.closest('[data-pact]');
                     if (!btn) return;
@@ -1404,14 +1552,14 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
 
             async function runTextFoodAI(text) {
                 closeFoodSheet();
-                openModal('Searching "' + text + '"...', true);
+                openModal('Finding "' + text + '"...', true);
                 try {
                     var res = await safeFetch('/parse_text_food', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ text: text })
                     }, function() {
-                        document.getElementById('modalContent').innerHTML = '<p style="text-align:center; font-size:0.8rem; color:#fca5a5;">Slow internet connection — still searching...</p>';
+                        document.getElementById('modalContent').innerHTML = '<p style="text-align:center; font-size:0.8rem; color:#fca5a5;">Slow internet connection — still looking up food...</p>';
                     });
                     var data = await res.json();
                     document.getElementById('modalSpinner').style.display = 'none';
@@ -1424,38 +1572,42 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
             }
 
             document.getElementById('camInput').addEventListener('change', function(e) {
-                var file = e.target.files[0];
+                var file = e.target.files && e.target.files[0];
                 if (!file) return;
-                openModal('Scanning Plate...', true);
-                var img = new Image();
-                img.onload = function() {
-                    var canvas = document.createElement('canvas'), scale = Math.min(1, 800 / img.width);
-                    canvas.width = img.width * scale;
-                    canvas.height = img.height * scale;
-                    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-                    safeFetch('/scan_food', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ image: canvas.toDataURL('image/jpeg', 0.8) })
-                    }, function() {
-                        document.getElementById('modalContent').innerHTML = '<p style="text-align:center; font-size:0.82rem; color:#fca5a5;">⚠️ Slow internet connection — analyzing photo, please wait...</p>';
-                    })
-                    .then(async function(res) {
-                        var raw = await res.text();
-                        document.getElementById('modalSpinner').style.display = 'none';
-                        try {
-                            var data = JSON.parse(raw);
-                            if (data.error) { document.getElementById('modalContent').innerHTML = '<p style="color:var(--red); font-size:0.85rem;">' + data.error + '</p>'; return; }
-                            openMultiAdjuster(data.items || [data]);
-                        } catch (pe) {
-                            document.getElementById('modalContent').innerHTML = '<p style="color:var(--red); font-size:0.85rem;">Server error (' + res.status + ')</p>';
-                        }
-                    }).catch(function() {
-                        document.getElementById('modalSpinner').style.display = 'none';
-                        document.getElementById('modalContent').innerHTML = '<p style="color:var(--red); font-size:0.85rem;">⚠️ Slow or offline internet connection. Check your signal and try again.</p>';
-                    });
+                openModal('AI Identifying Food...', true);
+                var reader = new FileReader();
+                reader.onload = function(ev) {
+                    var img = new Image();
+                    img.onload = function() {
+                        var canvas = document.createElement('canvas'), scale = Math.min(1, 800 / img.width);
+                        canvas.width = Math.max(1, Math.round(img.width * scale));
+                        canvas.height = Math.max(1, Math.round(img.height * scale));
+                        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+                        safeFetch('/scan_food', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ image: canvas.toDataURL('image/jpeg', 0.8) })
+                        }, function() {
+                            document.getElementById('modalContent').innerHTML = '<p style="text-align:center; font-size:0.82rem; color:#fca5a5;">⚠️ Slow internet connection — AI is identifying your food, please wait...</p>';
+                        })
+                        .then(async function(res) {
+                            var raw = await res.text();
+                            document.getElementById('modalSpinner').style.display = 'none';
+                            try {
+                                var data = JSON.parse(raw);
+                                if (data.error) { document.getElementById('modalContent').innerHTML = '<p style="color:var(--red); font-size:0.85rem;">' + data.error + '</p>'; return; }
+                                openMultiAdjuster(data.items || [data]);
+                            } catch (pe) {
+                                document.getElementById('modalContent').innerHTML = '<p style="color:var(--red); font-size:0.85rem;">Server error (' + res.status + ')</p>';
+                            }
+                        }).catch(function() {
+                            document.getElementById('modalSpinner').style.display = 'none';
+                            document.getElementById('modalContent').innerHTML = '<p style="color:var(--red); font-size:0.85rem;">⚠️ Slow or offline internet connection. Check your signal and try again.</p>';
+                        });
+                    };
+                    img.src = ev.target.result;
                 };
-                img.src = URL.createObjectURL(file);
+                reader.readAsDataURL(file);
                 e.target.value = '';
             });
 
@@ -1600,16 +1752,26 @@ def service_worker():
 def scan_food():
     try:
         data = request.json
-        img = Image.open(BytesIO(base64.b64decode(data['image'].split(',')[1])))
+        img_str = data.get('image', '')
+        b64_part = img_str.split(',')[1] if ',' in img_str else img_str
+        img = Image.open(BytesIO(base64.b64decode(b64_part)))
+        if img.mode not in ('RGB', 'RGBA'):
+            img = img.convert('RGB')
+
         prompt = (
-            'Analyze this food or nutrition label image carefully. Identify EVERY distinct food item visible separately. '
-            'Estimate nutrition for 1 standard unit/serving and set "qty" to how many units are visible. '
+            'You are an expert nutritionist and food vision AI. Identify EVERY distinct food item or packaged nutrition label visible in this image. '
+            'For each detected item, estimate nutrition for 1 standard unit/serving and set "qty" to how many units/servings are visible. '
             'Respond ONLY with valid JSON (no markdown backticks): '
-            '{"items": [{"name": "Item 1", "qty": 1, "calories": 200, "protein": 10, "carbs": 25, "fats": 6}]}'
+            '{"items": [{"name": "Food Name", "qty": 1, "calories": 200, "protein": 10, "carbs": 25, "fats": 6}]}'
         )
         response = get_client().models.generate_content(model='gemini-2.5-flash', contents=[img, prompt])
         raw = response.text.strip().replace('```json', '').replace('```', '').strip()
-        return jsonify(json.loads(raw))
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict) and 'items' in parsed:
+            return jsonify(parsed)
+        if isinstance(parsed, list):
+            return jsonify({"items": parsed})
+        return jsonify({"items": [parsed]})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -1625,7 +1787,10 @@ def parse_text_food():
         )
         response = get_client().models.generate_content(model='gemini-2.5-flash', contents=prompt)
         raw = response.text.strip().replace('```json', '').replace('```', '').strip()
-        return jsonify(json.loads(raw))
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict) and 'items' in parsed:
+            return jsonify(parsed)
+        return jsonify({"items": [parsed]})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
