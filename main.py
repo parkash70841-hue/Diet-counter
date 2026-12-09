@@ -1,19 +1,51 @@
 import os
 import json
 import base64
+import logging
 from io import BytesIO
 from PIL import Image, ImageOps
 from flask import Flask, request, jsonify
 from google import genai
 
 app = Flask(__name__)
+app.logger.setLevel(logging.INFO)
 AI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-3.5-flash-lite')
 
+# Keep one live Gemini client per worker. Creating short-lived clients for each
+# request can leave the SDK transport closed while a request is being sent.
+_gemini_client = None
+_gemini_client_key = None
+
 def get_client():
+    global _gemini_client, _gemini_client_key
     key = os.environ.get("GEMINI_API_KEY")
     if not key:
         raise ValueError("GEMINI_API_KEY is missing in Render Environment Variables.")
-    return genai.Client(api_key=key)
+    if _gemini_client is None or _gemini_client_key != key:
+        # Do not close this client after an individual request; it is reused
+        # for subsequent requests handled by this Gunicorn worker.
+        _gemini_client = genai.Client(api_key=key)
+        _gemini_client_key = key
+        app.logger.info("Initialized Gemini client (model=%s)", AI_MODEL)
+    return _gemini_client
+
+def parse_ai_json(response):
+    raw = getattr(response, "text", None)
+    if not raw or not raw.strip():
+        raise ValueError("Gemini returned an empty response. Check model access and safety filters.")
+    raw = raw.strip()
+    if raw.startswith("```"):
+        raw = raw.split("\n", 1)[-1]
+        if raw.endswith("```"):
+            raw = raw[:-3]
+    raw = raw.strip()
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        start, end = raw.find("{"), raw.rfind("}")
+        if start >= 0 and end > start:
+            return json.loads(raw[start:end + 1])
+        raise ValueError("Gemini response was not valid JSON.")
 
 HTML_TEMPLATE = '''<!DOCTYPE html>
 <html lang="en">
@@ -1870,14 +1902,14 @@ def scan_food():
             '{"items": [{"name": "Food Name", "qty": 1, "calories": 200, "protein": 10, "carbs": 25, "fats": 6}]}'
         )
         response = get_client().models.generate_content(model=AI_MODEL, contents=[img, prompt])
-        raw = response.text.strip().replace('```json', '').replace('```', '').strip()
-        parsed = json.loads(raw)
+        parsed = parse_ai_json(response)
         if isinstance(parsed, dict) and 'items' in parsed:
             return jsonify(parsed)
         if isinstance(parsed, list):
             return jsonify({"items": parsed})
         return jsonify({"items": [parsed]})
     except Exception as e:
+        app.logger.exception("AI food photo analysis failed")
         return jsonify({"error": str(e)}), 500
 
 @app.route('/parse_text_food', methods=['POST'])
@@ -1891,12 +1923,12 @@ def parse_text_food():
             '{"items": [{"name": "Item 1", "qty": 1, "calories": 200, "protein": 10, "carbs": 25, "fats": 6}]}'
         )
         response = get_client().models.generate_content(model=AI_MODEL, contents=prompt)
-        raw = response.text.strip().replace('```json', '').replace('```', '').strip()
-        parsed = json.loads(raw)
+        parsed = parse_ai_json(response)
         if isinstance(parsed, dict) and 'items' in parsed:
             return jsonify(parsed)
         return jsonify({"items": [parsed]})
     except Exception as e:
+        app.logger.exception("AI text food analysis failed")
         return jsonify({"error": str(e)}), 500
 
 @app.route('/coach_chat', methods=['POST'])
@@ -1911,7 +1943,8 @@ def coach_chat():
         response = get_client().models.generate_content(model=AI_MODEL, contents=prompt)
         return jsonify({"reply": response.text})
     except Exception as e:
-        return jsonify({"reply": f"Error: {str(e)}"})
+        app.logger.exception("AI coach request failed")
+        return jsonify({"reply": f"Error: {str(e)}"}), 500
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=5000)
