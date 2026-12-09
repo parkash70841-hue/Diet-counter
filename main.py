@@ -111,7 +111,7 @@ html_content = '''<!DOCTYPE html>
             padding: 0.85rem; text-align: center; margin-bottom: 1rem;
         }
 
-        /* TOP BAR (MATCHING SCREENSHOT 20300.jpg) */
+        /* TOP BAR (REFERENCE LAYOUT IN YOUR BLACK/RED THEME) */
         .top-bar {
             display: flex; justify-content: space-between; align-items: center;
             width: 100%; left: 0; right: 0;
@@ -125,7 +125,7 @@ html_content = '''<!DOCTYPE html>
         }
         .top-right-pills { display: flex; align-items: center; gap: 0.55rem; }
         .crown-pill {
-            background: var(--card-bg); border: 1px solid var(--border); color: #fbbf24;
+            background: var(--card-bg); border: 1px solid var(--border); color: var(--accent-red);
             padding: 0.42rem 0.75rem; border-radius: 20px; font-size: 0.78rem; font-weight: 800;
             display: flex; align-items: center; gap: 0.3rem; cursor: pointer;
         }
@@ -186,6 +186,185 @@ html_content = '''<!DOCTYPE html>
             border-top: 1px solid var(--border); padding-top: 1rem; text-align: left;
         }
         .m-title { font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.25rem; }
+        .m-nums { font-size: 0.86rem; font-weight: 800; margin-bottom: 0.4rem; }
+        .m-bar { height: 5px; background: #27272a; border-radius: 5px; overflow: hidden; }
+        .m-fill { height: 100%; width: 0%; transition: width 0.4s ease; }
+
+        /* EATEN HERO CARD (SAME LAYOUT IN YOUR DARK RED/BLACK PALETTE) */
+        .eaten-hero-card {
+            background: linear-gradient(180deg, #b91c1c 0%, #450a0a 100%);
+            border: 1px solid rgba(239, 68, 68, 0.45);
+            border-radius: 22px; padding: 1.4rem 1.2rem; text-align: center; margin-bottom: 0.8rem;
+            position: relative; overflow: hidden;
+        }
+        .eaten-hero-card::after {
+            content: ''; position: absolute; bottom: 0; left: -10%; width: 120%; height: 52%;
+            background: rgba(9, 9, 11, 0.35); border-radius: 50% 50% 0 0; pointer-events: none;
+        }
+        .log-now-btn {
+            position: relative; z-index: 2;
+            background: #09090b; color: #fff; border: 1px solid rgba(255,255,255,0.12);
+            width: 82%; max-width: 260px; padding: 0.85rem 1.2rem;
+            border-radius: 30px; font-size: 0.95rem; font-weight: 800; cursor: pointer;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.45); transition: transform 0.12s;
+        }
+        .log-now-btn:active { transform: scale(0.97); }
+
+        /* BURNED WORKOUT BUTTON */
+        .workout-wide-btn {
+            width: 100%; background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.35);
+            color: var(--accent-red); padding: 0.8rem; border-radius: 24px;
+            font-size: 0.88rem; font-weight: 800; cursor: pointer; margin-top: 0.9rem;
+        }
+        .workout-wide-btn:active { background: rgba(239, 68, 68, 0.25); }
+
+        /* WATER GLASSES (WHITE CUPS + RED ACCENT) */
+        .cups-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 0.45rem; margin: 1rem 0 0.8rem; }
+        .water-cup {
+            height: 42px; background: #e4e4e7; border-radius: 3px 3px 8px 8px;
+            display: flex; align-items: center; justify-content: center;
+            color: var(--accent-red); font-weight: 900; font-size: 1.05rem; cursor: pointer;
+            transition: transform 0.15s, background 0.2s;
+        }
+        .water-cup.filled { background: var(--accent-red); color: #fff; box-shadow: 0 4px 12px rgba(239,68,68,0.4); }
+        .water-cup:active { transform: scale(0.92); }
+
+        /* WEIGHT CARD & + Update Weight PILL */
+        .update-weight-pill {
+            background: rgba(239, 68, 68, 0.16); border: 1px solid rgba(239, 68, 68, 0.4);
+            color: var(--accent-red); padding: 0.55rem 1rem; border-radius: 22px;
+            font-size: 0.84rem; font-weight: 800; cursor: pointer;
+        }
+
+        /* Transformation Mini Calendar */
+        .cal-timeline-box {
+            background: var(--card-inner); border: 1px solid var(--border);
+            border-radius: 14px; padding: 0.9rem; margin-top: 0.9rem;
+        }
+        .mini-cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 0.28rem; margin-top: 0.65rem; text-align: center; }
+        .mc-head { font-size: 0.65rem; color: var(--text-muted); font-weight: 700; }
+        .mc-day {
+            font-size: 0.72rem; padding: 0.32rem 0; border-radius: 7px;
+            background: rgba(255,255,255,0.03); color: var(--text-muted); font-weight: 600;
+        }
+        .mc-day.today { border: 1px solid #fff; color: #fff; font-weight: 800; }
+        .mc-day.target { background: var(--accent-red); color: #fff; font-weight: 900; box-shadow: 0 2px 10px rgba(239,68,68,0.5); }
+
+        /* Buttons & Meal Rows */
+        .btn-3d {
+            background: var(--accent-red); color: #fff; border: none; width: 100%; padding: 0.9rem;
+            border-radius: 14px; font-size: 0.95rem; font-weight: 800; cursor: pointer;
+            box-shadow: 0 4px 0 var(--accent-red-dark); transition: transform 0.1s, box-shadow 0.1s;
+            display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+        }
+        .btn-3d:active { transform: translateY(4px); box-shadow: 0 0 0 var(--accent-red-dark); }
+        .meal-row {
+            display: flex; justify-content: space-between; align-items: center; gap: 0.6rem;
+            padding: 0.8rem 0; border-bottom: 1px solid var(--border);
+        }
+        .meal-row:last-child { border-bottom: none; }
+        .qty-stepper {
+            display: inline-flex; align-items: center; gap: 0.45rem;
+            background: var(--card-inner); border: 1px solid var(--border);
+            border-radius: 20px; padding: 0.2rem 0.45rem; margin-top: 0.35rem;
+        }
+        .qty-step-btn {
+            width: 24px; height: 24px; border-radius: 50%; border: none;
+            background: #27272a; color: #fff; font-weight: 800; font-size: 0.95rem;
+            cursor: pointer; display: flex; align-items: center; justify-content: center;
+        }
+        .qty-step-btn:active { background: var(--accent-red); }
+
+        /* Views */
+        .view-section { display: none; }
+        .view-section.active { display: block; }
+
+        /* 5-TAB BOTTOM NAVIGATION BAR (MATCHING REFERENCE LAYOUT) */
+        .bottom-nav {
+            position: fixed; bottom: 0; left: 0; width: 100%; height: 68px;
+            background: #0d0d10; border-top: 1px solid var(--border);
+            display: flex; justify-content: space-around; align-items: center; z-index: 90;
+        }
+        .nav-btn {
+            display: flex; flex-direction: column; align-items: center; gap: 0.25rem;
+            color: var(--text-muted); text-decoration: none; font-size: 0.7rem; font-weight: 600; width: 62px;
+        }
+        .nav-btn.active { color: var(--accent-red); }
+        .cam-fab {
+            width: 58px; height: 58px; background: var(--accent-red); border-radius: 50%;
+            display: flex; align-items: center; justify-content: center; color: #fff;
+            margin-top: -26px; box-shadow: 0 6px 20px rgba(239, 68, 68, 0.45);
+            border: 4px solid var(--bg-dark); cursor: pointer;
+        }
+
+        /* MODALS & SHEETS */
+        .modal {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85); backdrop-filter: blur(6px); z-index: 200; align-items: flex-end; justify-content: center;
+        }
+        .modal-sheet {
+            background: var(--card-bg); border-top: 1px solid var(--border); width: 100%; max-width: 540px;
+            border-radius: 26px 26px 0 0; padding: 1.3rem 1.2rem 1.8rem; max-height: 90vh; overflow-y: auto;
+        }
+        .search-pill {
+            background: var(--bg-dark); border: 1px solid var(--border); border-radius: 24px;
+            padding: 0.75rem 1rem; display: flex; align-items: center; gap: 0.6rem; margin-bottom: 1rem;
+        }
+        .search-pill input { background: none; border: none; color: #fff; outline: none; width: 100%; font-size: 0.92rem; }
+        .sheet-tabs {
+            display: flex; gap: 1.1rem; border-bottom: 1px solid var(--border);
+            padding-bottom: 0.6rem; margin-bottom: 1rem; font-size: 0.85rem; font-weight: 700;
+        }
+        .s-tab { color: var(--text-muted); cursor: pointer; padding-bottom: 0.3rem; }
+        .s-tab.active { color: var(--accent-red); border-bottom: 2px solid var(--accent-red); }
+
+        .action-cards-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.55rem; margin-bottom: 1.1rem; }
+        .act-card {
+            border-radius: 14px; padding: 0.85rem 0.3rem; text-align: center; cursor: pointer;
+            display: flex; flex-direction: column; align-items: center; gap: 0.45rem;
+            font-size: 0.74rem; font-weight: 700; color: #fff; border: 1px solid rgba(255,255,255,0.06);
+            background: var(--card-inner);
+        }
+
+        .food-preset-row {
+            display: flex; justify-content: space-between; align-items: center; gap: 0.6rem;
+            background: var(--card-inner); border: 1px solid var(--border);
+            padding: 0.75rem 0.9rem; border-radius: 14px; margin-bottom: 0.6rem;
+        }
+        .plus-circle {
+            width: 34px; height: 34px; border-radius: 50%; background: #27272a; color: var(--accent-red);
+            border: 1px solid var(--border); font-size: 1.25rem; font-weight: 700;
+            display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;
+        }
+
+        /* COOL AI COACH CHAT UI */
+        .coach-header-card {
+            display: flex; align-items: center; gap: 0.75rem;
+            background: linear-gradient(135deg, #241012, #18181c);
+            border: 1px solid rgba(239,68,68,0.35); border-radius: 16px; padding: 0.85rem 1rem; margin-bottom: 0.85rem;
+        }
+        .coach-avatar {
+            width: 42px; height: 42px; border-radius: 14px;
+            background: linear-gradient(135deg, #ef4444, #991b1b);
+            display: flex; align-items: center; justify-content: center; font-size: 1.25rem; font-weight: 900;
+            box-shadow: 0 4px 15px rgba(239,68,68,0.4); flex-shrink: 0;
+        }
+        .chat-stream {
+            max-height: 44vh; overflow-y: auto; display: flex; flex-direction: column; gap: 0.75rem;
+            padding: 0.2rem 0.1rem 0.8rem; margin-bottom: 0.6rem;
+        }
+        .chat-bubble-ai {
+            align-self: flex-start; max-width: 92%;
+            background: rgba(30, 30, 36, 0.95); border: 1px solid rgba(255,255,255,0.08);
+            border-left: 3px solid var(--accent-red);
+            padding: 0.85rem 1rem; border-radius: 4px 16px 16px 16px;
+            font-size: 0.86rem; line-height: 1.5; color: #f4f4f5;
+            box-shadow: 0 6px 18px rgba(0,0,0,0.35);
+        }
+        .chat-bubble-user {
+            align-self: flex-end; max-width: 82%;
+            background: linear-gradient(135deg, #ef4444, #b91c1c);
+            padding: 0.7rem 1rem; border-radius: 16px 16px 4px 16p; margin-bottom: 0.25rem; }
         .m-nums { font-size: 0.86rem; font-weight: 800; margin-bottom: 0.4rem; }
         .m-bar { height: 5px; background: #27272a; border-radius: 5px; overflow: hidden; }
         .m-fill { height: 100%; width: 0%; transition: width 0.4s ease; }
