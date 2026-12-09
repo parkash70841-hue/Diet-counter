@@ -53,61 +53,6 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
             touch-action: manipulation;
         }
 
-        /* SPLASH SCREEN */
-        #splash {
-            position: fixed;
-            inset: 0;
-            z-index: 9999;
-            background: radial-gradient(circle at 50% 38%, #290d10 0%, #09090b 78%);
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            transition: opacity 0.45s ease, transform 0.45s ease;
-        }
-        #splash.fade-out {
-            opacity: 0;
-            transform: scale(1.04);
-            pointer-events: none;
-        }
-        .splash-emblem {
-            width: 84px;
-            height: 84px;
-            border-radius: 24px;
-            background: #fafafa;
-            color: var(--red);
-            font-size: 1.85rem;
-            font-weight: 900;
-            letter-spacing: 1px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            box-shadow: 0 20px 50px rgba(239, 68, 68, 0.4);
-        }
-        .splash-ig {
-            margin-top: 1.6rem;
-            display: inline-flex;
-            align-items: center;
-            gap: 0.55rem;
-            padding: 0.55rem 1.2rem;
-            border-radius: 999px;
-            background: rgba(255, 255, 255, 0.06);
-            border: 1px solid rgba(255, 255, 255, 0.14);
-            color: #fff;
-            text-decoration: none;
-            font-size: 0.85rem;
-            font-weight: 700;
-        }
-        .ig-badge {
-            width: 22px;
-            height: 22px;
-            border-radius: 6px;
-            background: radial-gradient(circle at 30% 107%, #fdf497 0%, #fdf497 5%, #fd5949 45%, #d6249f 60%, #285AEB 90%);
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-        }
-
         /* TOAST & NETWORK BAR */
         #toast {
             position: fixed;
@@ -746,18 +691,6 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
 </head>
 <body>
 
-    <div id="splash">
-        <div class="splash-emblem">PSH</div>
-        <div style="font-size:1.35rem; font-weight:900; margin-top:1rem;">PSH <span style="color:var(--red);">Diet</span></div>
-        <div style="font-size:0.78rem; color:var(--muted); margin-top:0.2rem;">Smart Nutrition & Transformation Tracker</div>
-        <a href="https://instagram.com/prksh.fitness" target="_blank" class="splash-ig">
-            <span class="ig-badge">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4"><rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line></svg>
-            </span>
-            <span>Built by prksh.fitness</span>
-        </a>
-    </div>
-
     <div id="toast">Saved!</div>
     <input type="file" id="camInput" accept="image/*" capture="environment" style="display:none;">
 
@@ -961,15 +894,6 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
 
     <script>
         (function() {
-            function hideSplash() {
-                var sp = document.getElementById('splash');
-                if (sp) {
-                    sp.classList.add('fade-out');
-                    setTimeout(function() { sp.style.display = 'none'; }, 450);
-                }
-            }
-            setTimeout(hideSplash, 900);
-
             var TODAY = new Date().toISOString().split('T')[0];
             var activeDate = TODAY;
             var goalMode = 'bulk';
