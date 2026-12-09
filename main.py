@@ -8,9 +8,11 @@ from google import genai
 
 app = Flask(__name__)
 
-# Reads GEMINI_API_KEY securely from Render Environment Variables
-API_KEY = os.environ.get("GEMINI_API_KEY")
-client = genai.Client(api_key=API_KEY)
+def get_client():
+    key = os.environ.get("GEMINI_API_KEY")
+    if not key:
+        raise ValueError("GEMINI_API_KEY is missing in Render Environment Variables.")
+    return genai.Client(api_key=key)
 
 HTML_TEMPLATE = '''<!DOCTYPE html>
 <html lang="en">
@@ -339,6 +341,344 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
             height: 5px;
             background: #27272a;
             border-radius: 999px;
+            overflow: hidden;
+        }
+        .bar-fill {
+            height: 100%;
+            background: var(--red);
+            width: 0%;
+            transition: width 0.35s ease;
+        }
+
+        /* ==================== EATEN CARD ==================== */
+        .eaten-banner {
+            background: linear-gradient(180deg, #b91c1c 0%, #450a0a 100%);
+            border: 1px solid rgba(239, 68, 68, 0.45);
+            border-radius: 22px;
+            padding: 1.5rem 1.2rem;
+            text-align: center;
+            position: relative;
+            overflow: hidden;
+            margin-bottom: 0.85rem;
+        }
+        .eaten-banner::after {
+            content: "";
+            position: absolute;
+            bottom: 0;
+            left: -10%;
+            width: 120%;
+            height: 50%;
+            background: rgba(9, 9, 11, 0.36);
+            border-radius: 50% 50% 0 0;
+            pointer-events: none;
+        }
+        .btn-log-now {
+            position: relative;
+            z-index: 2;
+            width: 82%;
+            max-width: 260px;
+            padding: 0.88rem 1.2rem;
+            border-radius: 999px;
+            background: #09090b;
+            color: #fff;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            font-size: 0.96rem;
+            font-weight: 800;
+            cursor: pointer;
+            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5);
+        }
+
+        /* ==================== LOGGED MEAL ITEMS ==================== */
+        .meal-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.65rem;
+            padding: 0.85rem 0;
+            border-bottom: 1px solid var(--border);
+        }
+        .meal-item:last-child {
+            border-bottom: none;
+        }
+        .meal-title {
+            font-size: 0.92rem;
+            font-weight: 700;
+            word-break: break-word;
+        }
+        .meal-sub {
+            font-size: 0.75rem;
+            color: var(--muted);
+            margin-top: 0.15rem;
+        }
+        .stepper-box {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.55rem;
+            margin-top: 0.45rem;
+            padding: 0.25rem 0.5rem;
+            border-radius: 999px;
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+        }
+        .step-btn {
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            border: none;
+            background: #27272a;
+            color: #fff;
+            font-size: 1rem;
+            font-weight: 900;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .step-btn:active {
+            background: var(--red);
+        }
+        .remove-btn {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            background: var(--red-soft);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+            color: var(--red);
+            font-size: 1.15rem;
+            font-weight: 800;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        /* ==================== SOFT RED PILL BUTTONS ==================== */
+        .btn-soft-red {
+            width: 100%;
+            padding: 0.82rem;
+            border-radius: 999px;
+            background: var(--red-soft);
+            border: 1px solid rgba(239, 68, 68, 0.35);
+            color: var(--red);
+            font-size: 0.88rem;
+            font-weight: 800;
+            cursor: pointer;
+            margin-top: 0.85rem;
+        }
+
+        /* ==================== WATER CUPS ==================== */
+        .water-cups {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            gap: 0.42rem;
+            margin: 1rem 0 0.85rem;
+        }
+        .cup {
+            height: 42px;
+            border-radius: 3px 3px 8px 8px;
+            background: #e4e4e7;
+            color: var(--red);
+            font-weight: 900;
+            font-size: 1.05rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+        }
+        .cup.active {
+            background: var(--red);
+            color: #fff;
+        }
+
+        /* ==================== WEIGHT & CALENDAR ==================== */
+        .btn-update-wt {
+            background: var(--red-soft);
+            border: 1px solid rgba(239, 68, 68, 0.4);
+            color: var(--red);
+            padding: 0.56rem 1rem;
+            border-radius: 999px;
+            font-size: 0.84rem;
+            font-weight: 800;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .cal-box {
+            margin-top: 0.9rem;
+            padding: 0.9rem;
+            border-radius: 14px;
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+        }
+        .cal-grid {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: 0.25rem;
+            margin-top: 0.65rem;
+            text-align: center;
+        }
+        .cal-h {
+            font-size: 0.65rem;
+            color: var(--muted);
+            font-weight: 700;
+        }
+        .cal-d {
+            font-size: 0.72rem;
+            padding: 0.32rem 0;
+            border-radius: 7px;
+            background: rgba(255, 255, 255, 0.03);
+            color: var(--muted);
+            font-weight: 600;
+        }
+        .cal-d.today {
+            border: 1px solid #fff;
+            color: #fff;
+            font-weight: 800;
+        }
+        .cal-d.goal-day {
+            background: var(--red);
+            color: #fff;
+            font-weight: 900;
+        }
+
+        /* ==================== MOOD SECTION ==================== */
+        .mood-list {
+            display: flex;
+            justify-content: center;
+            gap: 0.85rem;
+            margin: 0.4rem 0 0.85rem;
+        }
+        .mood-btn {
+            width: 50px;
+            height: 50px;
+            border-radius: 16px;
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            font-size: 1.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+        }
+        .mood-btn.selected {
+            border-color: var(--red);
+            background: var(--red-soft);
+            transform: scale(1.08);
+        }
+
+        /* ==================== BOTTOM NAVIGATION ==================== */
+        .bottom-bar {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            height: 68px;
+            z-index: 60;
+            background: #0d0d10;
+            border-top: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            justify-content: space-around;
+        }
+        .tab-link {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 0.25rem;
+            color: var(--muted);
+            text-decoration: none;
+            font-size: 0.7rem;
+            font-weight: 600;
+            width: 60px;
+        }
+        .tab-link.active {
+            color: var(--red);
+        }
+        .scan-fab {
+            width: 58px;
+            height: 58px;
+            border-radius: 50%;
+            background: var(--red);
+            color: #fff;
+            border: 4px solid var(--bg);
+            margin-top: -26px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 6px 20px rgba(239, 68, 68, 0.45);
+            cursor: pointer;
+        }
+
+        /* ==================== SHEETS & MODALS ==================== */
+        .overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 200;
+            background: rgba(0, 0, 0, 0.85);
+            backdrop-filter: blur(6px);
+            align-items: flex-end;
+            justify-content: center;
+        }
+        .sheet {
+            width: 100%;
+            max-width: 520px;
+            max-height: 88vh;
+            overflow-y: auto;
+            background: var(--surface);
+            border-top: 1px solid var(--border);
+            border-radius: 26px 26px 0 0;
+            padding: 1.3rem 1.2rem 1.8rem;
+        }
+
+        /* ==================== ONBOARDING ==================== */
+        #setupScreen {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 500;
+            background: var(--bg);
+            overflow-y: auto;
+            padding: 1.2rem 1rem 3rem;
+        }
+        .setup-card {
+            max-width: 440px;
+            margin: 0.5rem auto;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 22px;
+            padding: 1.5rem 1.25rem;
+        }
+        .field-lbl {
+            display: block;
+            font-size: 0.78rem;
+            color: var(--muted);
+            font-weight: 700;
+            margin-bottom: 0.35rem;
+        }
+        .field-inp {
+            width: 100%;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            color: #fff;
+            padding: 0.8rem 0.9rem;
+            border-radius: 12px;
+            font-size: 0.95rem;
+            margin-bottom: 0.9rem;
+            outline: none;
+        }
+        .field-inp:focus {
+            border-color: var(--red);
+        }
+        .mode-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 0.5rem;
+            margin-bottom: 1rem;
+        }
+        .mode-opt {
+            background: var(--bg);
+            bord;
             overflow: hidden;
         }
         .bar-fill {
