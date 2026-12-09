@@ -7,6 +7,7 @@ from flask import Flask, request, jsonify
 from google import genai
 
 app = Flask(__name__)
+AI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-3.5-flash-lite')
 
 def get_client():
     key = os.environ.get("GEMINI_API_KEY")
@@ -1868,7 +1869,7 @@ def scan_food():
             'Respond ONLY with valid JSON (no markdown backticks): '
             '{"items": [{"name": "Food Name", "qty": 1, "calories": 200, "protein": 10, "carbs": 25, "fats": 6}]}'
         )
-        response = get_client().models.generate_content(model='gemini-2.5-flash', contents=[img, prompt])
+        response = get_client().models.generate_content(model=AI_MODEL, contents=[img, prompt])
         raw = response.text.strip().replace('```json', '').replace('```', '').strip()
         parsed = json.loads(raw)
         if isinstance(parsed, dict) and 'items' in parsed:
@@ -1889,7 +1890,7 @@ def parse_text_food():
             'Respond ONLY with valid JSON (no markdown backticks): '
             '{"items": [{"name": "Item 1", "qty": 1, "calories": 200, "protein": 10, "carbs": 25, "fats": 6}]}'
         )
-        response = get_client().models.generate_content(model='gemini-2.5-flash', contents=prompt)
+        response = get_client().models.generate_content(model=AI_MODEL, contents=prompt)
         raw = response.text.strip().replace('```json', '').replace('```', '').strip()
         parsed = json.loads(raw)
         if isinstance(parsed, dict) and 'items' in parsed:
@@ -1907,7 +1908,7 @@ def coach_chat():
             f"User asks: {data.get('message')}. "
             "Give a concise, encouraging, practical fitness and nutrition answer tailored to their Bulk/Cut/Maintain goal and target weight date."
         )
-        response = get_client().models.generate_content(model='gemini-2.5-flash', contents=prompt)
+        response = get_client().models.generate_content(model=AI_MODEL, contents=prompt)
         return jsonify({"reply": response.text})
     except Exception as e:
         return jsonify({"reply": f"Error: {str(e)}"})
