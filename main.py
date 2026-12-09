@@ -1,3 +1,4 @@
+import os
 import json
 import base64
 from io import BytesIO
@@ -7,8 +8,8 @@ from google import genai
 
 app = Flask(__name__)
 
-# Rotate this key in aistudio.google.com before deploying publicly
-API_KEY = "AQ.Ab8RN6LSV2vJTXseiMe8DDqfvZs46BDPz9HCNu_LyZP3pX003g"
+# Reads GEMINI_API_KEY from Render Environment Variables (keeps your key safe on GitHub)
+API_KEY = os.environ.get("GEMINI_API_KEY")
 client = genai.Client(api_key=API_KEY)
 
 html_content = '''<!DOCTYPE html>
@@ -1141,7 +1142,7 @@ html_content = '''<!DOCTYPE html>
 
         function closeModal() { document.getElementById('aiModal').style.display = 'none'; }
 
-        /* AI FOOD PHOTO SCANNER -> OPENS PORTION ADJUSTER */
+        /* AI FOOD PHOTO SCANNER WITH 800PX CANVAS COMPRESSION */
         function scanMealPhoto(event) {
             const file = event.target.files[0];
             if (!file) return;
@@ -1151,29 +1152,41 @@ html_content = '''<!DOCTYPE html>
             document.getElementById('modalLoader').style.display = 'block';
             document.getElementById('modalBody').innerHTML = '';
 
-            const reader = new FileReader();
-            reader.onloadend = async function() {
-                try {
-                    const res = await fetch('/scan_food', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ image: reader.result })
-                    });
-                    const data = await res.json();
-                    document.getElementById('modalLoader').style.display = 'none';
+            const img = new Image();
+            img.onload = function() {
+                const canvas = document.createElement('canvas');
+                const maxW = 800;
+                const scale = Math.min(1, maxW / img.width);
+                canvas.width = img.width * scale;
+                canvas.height = img.height * scale;
+                canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+                const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.8);
 
-                    if (data.error) {
-                        document.getElementById('modalBody').innerHTML = '<p style="color:#ef4444; font-size:0.85rem;">' + data.error + '</p>';
-                        return;
+                fetch('/scan_food', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ image: compressedDataUrl })
+                })
+                .then(async res => {
+                    const text = await res.text();
+                    document.getElementById('modalLoader').style.display = 'none';
+                    try {
+                        const data = JSON.parse(text);
+                        if (data.error) {
+                            document.getElementById('modalBody').innerHTML = '<p style="color:#ef4444; font-size:0.85rem;">' + data.error + '</p>';
+                            return;
+                        }
+                        openPortionAdjuster(data);
+                    } catch (parseErr) {
+                        document.getElementById('modalBody').innerHTML = '<p style="color:#ef4444; font-size:0.85rem;">Server error (' + res.status + '): ' + text.slice(0, 120) + '</p>';
                     }
-
-                    openPortionAdjuster(data);
-                } catch (e) {
+                })
+                .catch(err => {
                     document.getElementById('modalLoader').style.display = 'none';
-                    document.getElementById('modalBody').innerHTML = '<p style="color:#ef4444;">Error connecting to scanner.</p>';
-                }
+                    document.getElementById('modalBody').innerHTML = '<p style="color:#ef4444; font-size:0.85rem;">Network error: ' + err.message + '</p>';
+                });
             };
-            reader.readAsDataURL(file);
+            img.src = URL.createObjectURL(file);
             event.target.value = '';
         }
 
@@ -1214,6 +1227,10 @@ html_content = '''<!DOCTYPE html>
             }
         }
 
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('/sw.js');
+        }
+
         checkOnboarding();
     </script>
 </body>
@@ -1240,6 +1257,11 @@ def manifest():
             }
         ]
     })
+
+@app.route('/sw.js')
+def service_worker():
+    js = "self.addEventListener('fetch', function(event) {});"
+    return js, 200, {'Content-Type': 'application/javascript'}
 
 @app.route('/scan_food', methods=['POST'])
 def scan_food():
