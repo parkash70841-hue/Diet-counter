@@ -927,7 +927,33 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
     </div>
 
     <script>
-        // Temporary diagnostic: surface JavaScript failures directly on the page.
+        // Diagnostic listener is deliberately separate so it can catch syntax errors in the app script below.
+        window.addEventListener('error', function(event) {
+            var message = event && event.message ? event.message : 'Script failed to load or parse';
+            var line = event && event.lineno ? ' (line ' + event.lineno + ')' : '';
+            var box = document.getElementById('psh-js-diagnostic');
+            if (!box) {
+                box = document.createElement('div');
+                box.id = 'psh-js-diagnostic';
+                box.style.cssText = 'position:fixed;left:8px;right:8px;top:8px;z-index:99999;background:#7f1d1d;color:#fff;padding:12px;border:2px solid #fca5a5;border-radius:10px;font:14px/1.4 monospace;white-space:pre-wrap;overflow-wrap:anywhere;';
+                document.body.appendChild(box);
+            }
+            box.textContent = 'PSH Diet JavaScript error' + line + ': ' + message;
+        });
+        window.addEventListener('unhandledrejection', function(event) {
+            var reason = event && event.reason;
+            var message = reason && reason.message ? reason.message : String(reason || 'Unknown promise rejection');
+            var box = document.getElementById('psh-js-diagnostic');
+            if (!box) {
+                box = document.createElement('div');
+                box.id = 'psh-js-diagnostic';
+                box.style.cssText = 'position:fixed;left:8px;right:8px;top:8px;z-index:99999;background:#7f1d1d;color:#fff;padding:12px;border:2px solid #fca5a5;border-radius:10px;font:14px/1.4 monospace;white-space:pre-wrap;overflow-wrap:anywhere;';
+                document.body.appendChild(box);
+            }
+            box.textContent = 'PSH Diet async JavaScript error: ' + message;
+        });
+    </script>
+    <script>
         window.addEventListener('error', function(event) {
             var message = event && event.message ? event.message : 'Unknown JavaScript error';
             var line = event && event.lineno ? ' (line ' + event.lineno + ')' : '';
@@ -1452,7 +1478,7 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
                     if (!past.length) area.innerHTML = '<p style="text-align:center; color:var(--muted); font-size:0.84rem; padding:1rem 0;">No meal history yet.</p>';
                     else drawPresetList(past.slice(-12).reverse());
                 } else if (tab === 'sayFood') {
-                    area.innerHTML = '<div style="background:var(--surface-2); border:1px solid var(--border); padding:1rem; border-radius:16px;"><div style="font-weight:800; font-size:0.95rem; margin-bottom:0.3rem;">🎙️ Describe Any Food</div><p style="font-size:0.78rem; color:var(--muted); margin-bottom:0.8rem;">AI finds any food you type and lets you adjust every item\'s quantity.</p><input type="text" id="sayInp" class="field-inp" placeholder="e.g. 2 paneer paratha with 1 cup curd" style="margin-bottom:0.7rem;"><button type="button" id="btnRunSay" class="btn-primary">Find Food & Adjust Quantity</button></div>';
+                    area.innerHTML = '<div style="background:var(--surface-2); border:1px solid var(--border); padding:1rem; border-radius:16px;"><div style="font-weight:800; font-size:0.95rem; margin-bottom:0.3rem;">🎙️ Describe Any Food</div><p style="font-size:0.78rem; color:var(--muted); margin-bottom:0.8rem;">AI finds any food you type and lets you adjust the quantity of each item.</p><input type="text" id="sayInp" class="field-inp" placeholder="e.g. 2 paneer paratha with 1 cup curd" style="margin-bottom:0.7rem;"><button type="button" id="btnRunSay" class="btn-primary">Find Food & Adjust Quantity</button></div>';
                     document.getElementById('btnRunSay').addEventListener('click', function() {
                         var q = document.getElementById('sayInp').value.trim();
                         if (q) runTextFoodAI(q);
@@ -1724,7 +1750,7 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
                     .replace(/###\s*(.+)/g, '<div style="font-weight:800; color:var(--red); margin:0.55rem 0 0.25rem;">$1</div>')
                     .replace(/\*\*(.+?)\*\*/g, '<strong style="color:#fff;">$1</strong>')
                     .replace(/^\*\s+(.+)/gm, '<div style="padding-left:0.75rem; margin:0.2rem 0;">• $1</div>')
-                    .replace(/\n/g, '<br>');
+                    .replace(/\\n/g, '<br>');
             }
             function drawChat() {
                 var box = document.getElementById('chatStream');
@@ -1770,7 +1796,7 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
                     var cl = profile ? profile.goalCal : 0;
                     chatHistory.push({ role: 'ai', text: 'Hey **' + nm + '**! Your **' + md + '** target is **' + cl + ' kcal/day**. Ask me what to eat next to hit your remaining protein and calories.' });
                 }
-                document.getElementById('modalContent').innerHTML = '<div class="coach-banner"><div class="coach-icon">✦</div><div><div style="font-weight:800; font-size:0.92rem;">PSH AI Nutritionist</div><div style="font-size:0.74rem; color:var(--red);">● Online • Synced with today\'s macros</div></div></div><div class="chat-box" id="chatStream"></div><div class="chips-scroll" id="coachChips"><button type="button" class="chip-btn" data-q="How am I doing on my macros today?">📊 Check my macros</button><button type="button" class="chip-btn" data-q="Suggest a high-protein meal for my remaining calories">🍗 High-protein meal</button><button type="button" class="chip-btn" data-q="Am I on track for my goal weight date?">📅 Goal weight pace</button></div><div style="display:flex; gap:0.5rem;"><input type="text" id="coachInp" placeholder="Ask your AI Coach..." style="flex:1; background:var(--bg); border:1px solid var(--border); color:#fff; padding:0.78rem 1rem; border-radius:999px; outline:none; font-size:0.88rem;"><button type="button" id="btnSendCoach" style="background:var(--red); color:#fff; border:none; padding:0 1.2rem; border-radius:999px; font-weight:800; cursor:pointer;">Send</button></div>';
+                document.getElementById('modalContent').innerHTML = '<div class="coach-banner"><div class="coach-icon">✦</div><div><div style="font-weight:800; font-size:0.92rem;">PSH AI Nutritionist</div><div style="font-size:0.74rem; color:var(--red);">● Online • Synced with today&amp;apos;s macros</div></div></div><div class="chat-box" id="chatStream"></div><div class="chips-scroll" id="coachChips"><button type="button" class="chip-btn" data-q="How am I doing on my macros today?">📊 Check my macros</button><button type="button" class="chip-btn" data-q="Suggest a high-protein meal for my remaining calories">🍗 High-protein meal</button><button type="button" class="chip-btn" data-q="Am I on track for my goal weight date?">📅 Goal weight pace</button></div><div style="display:flex; gap:0.5rem;"><input type="text" id="coachInp" placeholder="Ask your AI Coach..." style="flex:1; background:var(--bg); border:1px solid var(--border); color:#fff; padding:0.78rem 1rem; border-radius:999px; outline:none; font-size:0.88rem;"><button type="button" id="btnSendCoach" style="background:var(--red); color:#fff; border:none; padding:0 1.2rem; border-radius:999px; font-weight:800; cursor:pointer;">Send</button></div>';
                 drawChat();
                 document.getElementById('coachChips').addEventListener('click', function(e) {
                     var c = e.target.closest('[data-q]');
