@@ -927,6 +927,31 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
     </div>
 
     <script>
+        // Temporary diagnostic: surface JavaScript failures directly on the page.
+        window.addEventListener('error', function(event) {
+            var message = event && event.message ? event.message : 'Unknown JavaScript error';
+            var line = event && event.lineno ? ' (line ' + event.lineno + ')' : '';
+            var box = document.getElementById('psh-js-diagnostic');
+            if (!box) {
+                box = document.createElement('div');
+                box.id = 'psh-js-diagnostic';
+                box.style.cssText = 'position:fixed;left:8px;right:8px;top:8px;z-index:99999;background:#7f1d1d;color:#fff;padding:12px;border:2px solid #fca5a5;border-radius:10px;font:14px/1.4 monospace;white-space:pre-wrap;overflow-wrap:anywhere;';
+                document.body.appendChild(box);
+            }
+            box.textContent = 'PSH Diet JavaScript error' + line + ': ' + message;
+        });
+        window.addEventListener('unhandledrejection', function(event) {
+            var reason = event && event.reason;
+            var message = reason && reason.message ? reason.message : String(reason || 'Unknown promise rejection');
+            var box = document.getElementById('psh-js-diagnostic');
+            if (!box) {
+                box = document.createElement('div');
+                box.id = 'psh-js-diagnostic';
+                box.style.cssText = 'position:fixed;left:8px;right:8px;top:8px;z-index:99999;background:#7f1d1d;color:#fff;padding:12px;border:2px solid #fca5a5;border-radius:10px;font:14px/1.4 monospace;white-space:pre-wrap;overflow-wrap:anywhere;';
+                document.body.appendChild(box);
+            }
+            box.textContent = 'PSH Diet async JavaScript error: ' + message;
+        });
         (function() {
             var TODAY = new Date().toISOString().split('T')[0];
             var activeDate = TODAY;
