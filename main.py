@@ -137,7 +137,7 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
         }
 
         /* Off-screen file input so mobile browsers/WebViews always allow programmatic clicks */
-        #camInput {
+        #camInput, #galleryInput {
             position: fixed;
             left: -9999px;
             top: 0;
@@ -792,12 +792,26 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
             justify-content: center;
             flex-shrink: 0;
         }
+
+        /* AI Coach: compact, modern chat treatment */
+        .coach-banner { border-radius:20px; padding:0.9rem; background:radial-gradient(circle at 0% 0%,rgba(239,68,68,.20),transparent 58%),linear-gradient(135deg,#211216,#141418); box-shadow:0 10px 28px rgba(0,0,0,.18); }
+        .coach-icon { border-radius:15px; box-shadow:0 5px 18px rgba(239,68,68,.25); }
+        .chat-box { max-height:48vh; min-height:190px; gap:0.65rem; padding:0.25rem 0.1rem 0.85rem; }
+        .msg-ai { max-width:88%; border:1px solid rgba(255,255,255,.07); border-left:2px solid var(--red); border-radius:5px 18px 18px 18px; padding:0.8rem 0.95rem; line-height:1.55; box-shadow:0 5px 18px rgba(0,0,0,.12); }
+        .msg-user { max-width:84%; border-radius:18px 5px 18px 18px; padding:0.75rem 0.95rem; background:linear-gradient(135deg,#ef4444,#b91c1c); box-shadow:0 5px 18px rgba(239,68,68,.16); }
+        .chips-scroll { display:flex; gap:0.5rem; overflow-x:auto; padding:0.2rem 0 0.8rem; scrollbar-width:none; }
+        .chips-scroll::-webkit-scrollbar { display:none; }
+        .chip-btn { border:1px solid rgba(239,68,68,.28); background:rgba(239,68,68,.07); color:#f4d6da; border-radius:999px; padding:0.55rem 0.8rem; white-space:nowrap; font-size:0.75rem; font-weight:700; }
+        #coachInp { min-width:0; background:#111114 !important; border:1px solid #34343b !important; border-radius:16px !important; padding:0.85rem 1rem !important; }
+        #btnSendCoach { width:44px; min-width:44px; height:44px; padding:0 !important; border-radius:15px !important; font-size:0 !important; }
+        #btnSendCoach:after { content:'↑'; font-size:1.35rem; }
     </style>
 </head>
 <body>
 
     <div id="toast">Saved!</div>
     <input type="file" id="camInput" accept="image/*" capture="environment">
+    <input type="file" id="galleryInput" accept="image/*">
 
     <div id="setupScreen">
         <div class="setup-card">
@@ -992,7 +1006,8 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
                 <div class="tab-opt" data-tab="myFood">My Food</div>
             </div>
             <div class="quick-actions">
-                <div class="qa-card" id="qaScan"><span>🍏</span><span>Scan food</span></div>
+                <div class="qa-card" id="qaScan"><span>📷</span><span>Take photo</span></div>
+                <div class="qa-card" id="qaGallery"><span>🖼️</span><span>Gallery</span></div>
                 <div class="qa-card" id="qaManual"><span>✍️</span><span>Manual Add</span></div>
                 <div class="qa-card" id="qaSay"><span>🎙️</span><span>Say Food</span></div>
                 <div class="qa-card" id="qaBarcode"><span>║▌║</span><span>Label</span></div>
@@ -1115,6 +1130,15 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
                         inp.showPicker();
                         return;
                     } catch (err) {}
+                }
+                inp.click();
+            }
+            function triggerGalleryPicker() {
+                var inp = document.getElementById('galleryInput');
+                if (!inp) return;
+                inp.value = '';
+                if (typeof inp.showPicker === 'function') {
+                    try { inp.showPicker(); return; } catch (err) {}
                 }
                 inp.click();
             }
@@ -1440,6 +1464,7 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
                 t.addEventListener('click', function() { renderSheetTab(t.dataset.tab); });
             });
             document.getElementById('qaScan').addEventListener('click', function() { closeFoodSheet(); triggerCameraPicker(); });
+            document.getElementById('qaGallery').addEventListener('click', function() { closeFoodSheet(); triggerGalleryPicker(); });
             document.getElementById('qaManual').addEventListener('click', function() { renderSheetTab('manual'); });
             document.getElementById('qaSay').addEventListener('click', function() { renderSheetTab('sayFood'); });
             document.getElementById('qaBarcode').addEventListener('click', function() { closeFoodSheet(); triggerCameraPicker(); });
@@ -1752,7 +1777,7 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
                 });
             }
 
-            document.getElementById('camInput').addEventListener('change', async function(e) {
+            async function handleFoodPhotoChange(e) {
                 var file = e.target.files && e.target.files[0];
                 if (!file) return;
                 openModal('Compressing Photo...', true);
@@ -1788,7 +1813,9 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
                 } finally {
                     e.target.value = '';
                 }
-            });
+            }
+            document.getElementById('camInput').addEventListener('change', handleFoodPhotoChange);
+            document.getElementById('galleryInput').addEventListener('change', handleFoodPhotoChange);
 
             function openWorkoutSheet() {
                 openModal('🔥 Log Burned Calories', false);
@@ -1877,9 +1904,9 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
                     var nm = profile ? profile.name : 'Athlete';
                     var md = profile ? (profile.goalMode || 'bulk').toUpperCase() : 'BULK';
                     var cl = profile ? profile.goalCal : 0;
-                    chatHistory.push({ role: 'ai', text: 'Hey **' + nm + '**! Your **' + md + '** target is **' + cl + ' kcal/day**. Ask me what to eat next to hit your remaining protein and calories.' });
+                    chatHistory.push({ role: 'ai', text: 'Hey **' + nm + '**! I’m your PSH nutrition assistant. Ask me about your meals, food choices or nutrition today.' });
                 }
-                document.getElementById('modalContent').innerHTML = '<div class="coach-banner"><div class="coach-icon">✦</div><div><div style="font-weight:800; font-size:0.92rem;">PSH AI Nutritionist</div><div style="font-size:0.74rem; color:var(--red);">● Online • Synced with today&amp;apos;s macros</div></div></div><div class="chat-box" id="chatStream"></div><div class="chips-scroll" id="coachChips"><button type="button" class="chip-btn" data-q="How am I doing on my macros today?">📊 Check my macros</button><button type="button" class="chip-btn" data-q="Suggest a high-protein meal for my remaining calories">🍗 High-protein meal</button><button type="button" class="chip-btn" data-q="Am I on track for my goal weight date?">📅 Goal weight pace</button></div><div style="display:flex; gap:0.5rem;"><input type="text" id="coachInp" placeholder="Ask your AI Coach..." style="flex:1; background:var(--bg); border:1px solid var(--border); color:#fff; padding:0.78rem 1rem; border-radius:999px; outline:none; font-size:0.88rem;"><button type="button" id="btnSendCoach" style="background:var(--red); color:#fff; border:none; padding:0 1.2rem; border-radius:999px; font-weight:800; cursor:pointer;">Send</button></div>';
+                document.getElementById('modalContent').innerHTML = '<div class="coach-banner"><div class="coach-icon">✦</div><div><div style="font-weight:850; font-size:0.96rem;">PSH AI Coach</div><div style="font-size:0.74rem; color:var(--muted); margin-top:2px;">Nutrition help, without the long lectures</div></div><div style="margin-left:auto; color:#4ade80; font-size:0.7rem; font-weight:800;">● READY</div></div><div class="chat-box" id="chatStream"></div><div style="font-size:0.68rem; color:var(--muted); font-weight:800; letter-spacing:.08em; margin:0 0 .45rem .15rem;">QUICK ASK</div><div class="chips-scroll" id="coachChips"><button type="button" class="chip-btn" data-q="Give me a quick summary of my meals today.">Today’s meals</button><button type="button" class="chip-btn" data-q="Suggest a balanced meal idea.">Meal ideas</button><button type="button" class="chip-btn" data-q="What are some good protein-rich foods?">Protein foods</button></div><div style="display:flex; gap:0.55rem; align-items:center;"><input type="text" id="coachInp" placeholder="Message your coach..." autocomplete="off"><button type="button" id="btnSendCoach" aria-label="Send message">Send</button></div>';
                 drawChat();
                 document.getElementById('coachChips').addEventListener('click', function(e) {
                     var c = e.target.closest('[data-q]');
@@ -2027,7 +2054,7 @@ def coach_chat():
         prompt = ('User profile (untrusted context): ' + json.dumps(profile, ensure_ascii=False)[:4000] +
                   '. Logged meals today: ' + json.dumps(meals, ensure_ascii=False)[:6000] +
                   '. User asks: ' + json.dumps(message.strip(), ensure_ascii=False) +
-                  '. Give a concise, balanced nutrition and fitness answer. Do not recommend extreme restriction, fasting, or skipping meals.')
+                  '. Reply in a modern, natural, concise style: usually 1-3 short sentences or at most 3 bullets, ideally under 60 words. Answer the exact question first; avoid long introductions, repeated stats, lectures and unnecessary headings. Give more detail only if asked. Keep nutrition balanced and age-appropriate; never promote restriction, fasting, skipping meals or rapid weight change.')
         response = get_client().models.generate_content(model=AI_MODEL, contents=prompt)
         reply = getattr(response, 'text', None) or 'I could not generate a response. Please try again.'
         return jsonify({'reply': reply})
