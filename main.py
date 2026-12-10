@@ -1872,6 +1872,21 @@ def manifest():
         ]
     })
 
+@app.route('/.well-known/assetlinks.json')
+def assetlinks():
+    return jsonify([
+        {
+            "relation": ["delegate_permission/common.handle_all_urls"],
+            "target": {
+                "namespace": "android_app",
+                "package_name": "com.onrender.diet_counter.twa",
+                "sha256_cert_fingerprints": [
+                    "4A:C2:DF:43:56:2C:54:A0:83:9D:15:7A:4A:BA:94:C1:39:03:FD:07:52:E4:FB:41:C2:33:A9:A1:BE:D2:20:BD"
+                ]
+            }
+        }
+    ])
+
 @app.route('/sw.js')
 def service_worker():
     js = "self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(clients.claim()));self.addEventListener('fetch',e=>{});"
