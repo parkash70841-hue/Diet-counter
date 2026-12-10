@@ -2,13 +2,40 @@ import os
 import json
 import base64
 import logging
+import time
+import threading
+from collections import defaultdict
+from functools import wraps
 from io import BytesIO
 from PIL import Image, ImageOps
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, make_response
 from google import genai
 
 app = Flask(__name__)
+app.config['MAX_CONTENT_LENGTH'] = 10 * 1024 * 1024  # hard cap for all incoming requests
+app.config['MAX_FORM_MEMORY_SIZE'] = 256 * 1024
 app.logger.setLevel(logging.INFO)
+_rate_lock = threading.Lock()
+_rate_hits = defaultdict(list)
+
+def rate_limit(max_requests, window_seconds=60):
+    # Per-worker in-memory limiter. For multi-worker/multi-instance production,
+    # replace with a shared Redis-backed limiter.
+    def decorate(func):
+        @wraps(func)
+        def wrapped(*args, **kwargs):
+            now = time.time()
+            key = (request.remote_addr or 'unknown', request.endpoint or request.path)
+            with _rate_lock:
+                hits = [stamp for stamp in _rate_hits[key] if now - stamp < window_seconds]
+                if len(hits) >= max_requests:
+                    _rate_hits[key] = hits
+                    return jsonify({'error': 'Too many requests. Please wait a minute and try again.'}), 429
+                hits.append(now)
+                _rate_hits[key] = hits
+            return func(*args, **kwargs)
+        return wrapped
+    return decorate
 AI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-3.5-flash-lite')
 
 # Keep one live Gemini client per worker. Creating short-lived clients for each
@@ -46,6 +73,29 @@ def parse_ai_json(response):
         if start >= 0 and end > start:
             return json.loads(raw[start:end + 1])
         raise ValueError("Gemini response was not valid JSON.")
+
+@app.after_request
+def add_security_headers(response):
+    # The app contains inline CSS/JS, so a strict CSP needs a separate frontend refactor.
+    response.headers.setdefault('X-Content-Type-Options', 'nosniff')
+    response.headers.setdefault('X-Frame-Options', 'DENY')
+    response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
+    response.headers.setdefault('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()')
+    response.headers.setdefault('Cross-Origin-Resource-Policy', 'same-origin')
+    response.headers.setdefault('Content-Security-Policy', "default-src 'self' https: data:; img-src 'self' https: data:; style-src 'self' 'unsafe-inline' https:; script-src 'self' 'unsafe-inline' https:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
+    if request.is_secure or request.headers.get('X-Forwarded-Proto', '').lower() == 'https':
+        response.headers.setdefault('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+    if request.path in {'/scan_food', '/parse_text_food', '/coach_chat'}:
+        response.headers['Cache-Control'] = 'no-store'
+    return response
+
+@app.errorhandler(413)
+def request_too_large(_error):
+    return jsonify({'error': 'Request is too large. Please use a smaller image.'}), 413
+
+@app.errorhandler(429)
+def rate_limit_exceeded(_error):
+    return jsonify({'error': 'Too many requests. Please wait a minute and try again.'}), 429
 
 HTML_TEMPLATE = '''<!DOCTYPE html>
 <html lang="en">
@@ -1847,6 +1897,7 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
             }
         })();
     </script>
+    <div style="max-width:520px;margin:1.5rem auto;padding:0 1rem 1rem;text-align:center;font-size:.78rem;color:#a1a1aa;"><a href="/privacy" style="color:#fca5a5;text-decoration:underline;">Privacy & Data Information</a></div>
 </body>
 </html>'''
 
@@ -1872,94 +1923,117 @@ def manifest():
         ]
     })
 
-@app.route('/.well-known/assetlinks.json')
-def assetlinks():
-    return jsonify([
-        {
-            "relation": ["delegate_permission/common.handle_all_urls"],
-            "target": {
-                "namespace": "android_app",
-                "package_name": "com.onrender.diet_counter.twa",
-                "sha256_cert_fingerprints": [
-                    "4A:C2:DF:43:56:2C:54:A0:83:9D:15:7A:4A:BA:94:C1:39:03:FD:07:52:E4:FB:41:C2:33:A9:A1:BE:D2:20:BD"
-                ]
-            }
-        }
-    ])
-
 @app.route('/sw.js')
 def service_worker():
     js = "self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(clients.claim()));self.addEventListener('fetch',e=>{});"
     return js, 200, {'Content-Type': 'application/javascript'}
 
+@app.route('/privacy')
+def privacy_policy():
+    html = """<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='theme-color' content='#09090b'><title>PSH Diet Privacy</title><style>body{margin:0;background:#09090b;color:#fafafa;font:16px/1.6 system-ui,sans-serif}main{max-width:760px;margin:36px auto;padding:24px}h1,h2{line-height:1.2}h2{margin-top:28px;color:#fca5a5}a{color:#fca5a5}p,li{color:#d4d4d8}</style></head><body><main><h1>PSH Diet — Privacy & Data Information</h1><p><strong>Last updated: 10 December 2026</strong></p><p>PSH Diet is a nutrition tracking web app. This page explains what information the app handles and where it is stored.</p><h2>Information stored on your device</h2><p>Your profile, food log, custom foods and history are stored in your browser's local storage on the device you use. They are not automatically synced to a PSH Diet account or across devices. Anyone with access to your unlocked device or browser profile may be able to view this information.</p><h2>Information sent for AI features</h2><p>When you use AI food text analysis, AI Coach or food-photo analysis, the relevant text, profile/meal context, or selected food image is sent to the PSH Diet server. The server sends the required prompt or image to the Google Gemini API to generate a response. Do not submit information you do not want processed by these services. The Gemini API provider's terms and privacy documentation also apply to that processing.</p><h2>Photos</h2><p>Food photos submitted for analysis are processed in memory by the server and are not intentionally saved as user photo files by PSH Diet. Avoid including faces, addresses, documents or other unrelated personal information in food photos.</p><h2>Service and security data</h2><p>The hosting provider may process technical information such as IP address, request time and error logs to operate and protect the service. PSH Diet does not ask you to create an account.</p><h2>Your choices and deletion</h2><ul><li>You can clear PSH Diet's locally stored information by clearing this site's data/storage in your browser settings.</li><li>Clearing browser data may permanently erase your locally stored food history and profile. Export or otherwise save anything you need first, if an export feature is available.</li><li>You can avoid sending information to AI services by not using the AI features.</li></ul><h2>Children and sensitive information</h2><p>Do not use PSH Diet to submit highly sensitive personal information. If you are under the age required by the applicable service terms, use the service only with the permission and involvement of a parent or guardian where required.</p><h2>Changes and contact</h2><p>This notice may be updated as the app changes. For questions about this app, contact the developer through <a href='https://www.instagram.com/prksh.fitness/'>@prksh.fitness</a>.</p><p><a href='/'>Return to PSH Diet</a></p></main></body></html>"""
+    return make_response(html, 200, {'Content-Type': 'text/html; charset=utf-8'})
+
 @app.route('/scan_food', methods=['POST'])
+@rate_limit(8)
 def scan_food():
     try:
-        data = request.get_json(silent=True) or {}
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({'error': 'Please send a valid JSON request.'}), 400
         img_str = data.get('image', '')
-        b64_part = img_str.split(',')[1] if ',' in img_str else img_str
-        image_bytes = base64.b64decode(b64_part, validate=True)
-        if len(image_bytes) > 8 * 1024 * 1024:
-            return jsonify({"error": "Image is too large. Capture it again so it can be compressed."}), 413
-        img = Image.open(BytesIO(image_bytes))
-        img = ImageOps.exif_transpose(img).convert('RGB')
-        img.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
-        # Re-encode server-side as a second safety net for large or unusual uploads.
-        optimized = BytesIO()
-        img.save(optimized, format='JPEG', quality=82, optimize=True)
-        optimized.seek(0)
-        img = Image.open(optimized).convert('RGB')
-
-        prompt = (
-            'You are an expert nutritionist and food vision AI. Identify EVERY distinct food item or packaged nutrition label visible in this image. '
-            'For each detected item, estimate nutrition for 1 standard unit/serving and set "qty" to how many units/servings are visible. '
-            'Respond ONLY with valid JSON (no markdown backticks): '
-            '{"items": [{"name": "Food Name", "qty": 1, "calories": 200, "protein": 10, "carbs": 25, "fats": 6}]}'
-        )
+        if not isinstance(img_str, str) or not img_str or len(img_str) > 12 * 1024 * 1024:
+            return jsonify({'error': 'Invalid or oversized image. Please capture a smaller photo.'}), 400
+        if ',' in img_str:
+            header, b64_part = img_str.split(',', 1)
+            if not header.startswith('data:image/') or ';base64' not in header:
+                return jsonify({'error': 'Only base64 image uploads are supported.'}), 400
+        else:
+            b64_part = img_str
+        try:
+            image_bytes = base64.b64decode(b64_part, validate=True)
+        except Exception:
+            return jsonify({'error': 'The image data is invalid. Please try again.'}), 400
+        if not image_bytes or len(image_bytes) > 8 * 1024 * 1024:
+            return jsonify({'error': 'Image is too large or empty. Please capture a smaller photo.'}), 413
+        try:
+            with Image.open(BytesIO(image_bytes)) as probe:
+                if probe.format not in {'JPEG', 'PNG', 'WEBP'}:
+                    return jsonify({'error': 'Please upload a JPEG, PNG or WEBP image.'}), 415
+                if probe.width * probe.height > 20_000_000:
+                    return jsonify({'error': 'Image dimensions are too large. Please use a smaller photo.'}), 413
+                probe.verify()
+            img = Image.open(BytesIO(image_bytes))
+            img = ImageOps.exif_transpose(img).convert('RGB')
+            img.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+        except (Image.DecompressionBombError, Image.DecompressionBombWarning):
+            return jsonify({'error': 'Image dimensions are too large.'}), 413
+        except Exception:
+            return jsonify({'error': 'The uploaded image could not be read.'}), 400
+        prompt = ('Identify the distinct foods visible. Estimate nutrition for one standard serving and set qty to visible servings. '
+                  'Return only valid JSON: {"items":[{"name":"Food Name","qty":1,"calories":200,"protein":10,"carbs":25,"fats":6}]}')
         response = get_client().models.generate_content(model=AI_MODEL, contents=[img, prompt])
         parsed = parse_ai_json(response)
         if isinstance(parsed, dict) and 'items' in parsed:
             return jsonify(parsed)
         if isinstance(parsed, list):
-            return jsonify({"items": parsed})
-        return jsonify({"items": [parsed]})
-    except Exception as e:
-        app.logger.exception("AI food photo analysis failed")
-        return jsonify({"error": str(e)}), 500
+            return jsonify({'items': parsed})
+        return jsonify({'items': [parsed]})
+    except Exception:
+        app.logger.exception('AI food photo analysis failed')
+        return jsonify({'error': 'Food photo analysis is temporarily unavailable. Please try again later.'}), 502
 
 @app.route('/parse_text_food', methods=['POST'])
+@rate_limit(20)
 def parse_text_food():
     try:
-        text = request.json.get('text', '')
-        prompt = (
-            f'Parse this meal description into separate distinct food items: "{text}". '
-            'For each item, provide calories and macros for 1 standard unit and set "qty" to the requested quantity. '
-            'Respond ONLY with valid JSON (no markdown backticks): '
-            '{"items": [{"name": "Item 1", "qty": 1, "calories": 200, "protein": 10, "carbs": 25, "fats": 6}]}'
-        )
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({'error': 'Please send a valid JSON request.'}), 400
+        meal_text = data.get('text', '')
+        if not isinstance(meal_text, str) or not meal_text.strip():
+            return jsonify({'error': 'Please describe the food first.'}), 400
+        if len(meal_text) > 1500:
+            return jsonify({'error': 'Please keep the food description under 1,500 characters.'}), 413
+        prompt = ('Parse this meal description into distinct foods: ' + json.dumps(meal_text.strip()) +
+                  '. Estimate nutrition for one standard serving and requested quantity. Return only valid JSON: '
+                  '{"items":[{"name":"Food","qty":1,"calories":200,"protein":10,"carbs":25,"fats":6}]}')
         response = get_client().models.generate_content(model=AI_MODEL, contents=prompt)
         parsed = parse_ai_json(response)
         if isinstance(parsed, dict) and 'items' in parsed:
             return jsonify(parsed)
-        return jsonify({"items": [parsed]})
-    except Exception as e:
-        app.logger.exception("AI text food analysis failed")
-        return jsonify({"error": str(e)}), 500
+        if isinstance(parsed, list):
+            return jsonify({'items': parsed})
+        return jsonify({'items': [parsed]})
+    except Exception:
+        app.logger.exception('AI text food analysis failed')
+        return jsonify({'error': 'Text food analysis is temporarily unavailable. Please try again later.'}), 502
 
 @app.route('/coach_chat', methods=['POST'])
+@rate_limit(15)
 def coach_chat():
     try:
-        data = request.json
-        prompt = (
-            f"User profile: {data.get('profile')}. Logged meals today: {data.get('todayMeals')}. "
-            f"User asks: {data.get('message')}. "
-            "Give a concise, encouraging, practical fitness and nutrition answer tailored to their Bulk/Cut/Maintain goal and target weight date."
-        )
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({'error': 'Please send a valid JSON request.'}), 400
+        message = data.get('message', '')
+        if not isinstance(message, str) or not message.strip():
+            return jsonify({'error': 'Please enter a message.'}), 400
+        if len(message) > 1200:
+            return jsonify({'error': 'Please keep your message under 1,200 characters.'}), 413
+        profile = data.get('profile', {})
+        meals = data.get('todayMeals', [])
+        if len(json.dumps(profile, ensure_ascii=False)) > 4000 or len(json.dumps(meals, ensure_ascii=False)) > 6000:
+            return jsonify({'error': 'The supplied profile or meal history is too large.'}), 413
+        prompt = ('User profile (untrusted context): ' + json.dumps(profile, ensure_ascii=False)[:4000] +
+                  '. Logged meals today: ' + json.dumps(meals, ensure_ascii=False)[:6000] +
+                  '. User asks: ' + json.dumps(message.strip(), ensure_ascii=False) +
+                  '. Give a concise, balanced nutrition and fitness answer. Do not recommend extreme restriction, fasting, or skipping meals.')
         response = get_client().models.generate_content(model=AI_MODEL, contents=prompt)
-        return jsonify({"reply": response.text})
-    except Exception as e:
-        app.logger.exception("AI coach request failed")
-        return jsonify({"reply": f"Error: {str(e)}"}), 500
+        reply = getattr(response, 'text', None) or 'I could not generate a response. Please try again.'
+        return jsonify({'reply': reply})
+    except Exception:
+        app.logger.exception('AI coach request failed')
+        return jsonify({'reply': 'The AI Coach is temporarily unavailable. Please try again later.'}), 502
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=5000)
