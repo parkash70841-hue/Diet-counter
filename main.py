@@ -802,7 +802,8 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
         .chips-scroll { display:flex; gap:0.5rem; overflow-x:auto; padding:0.2rem 0 0.8rem; scrollbar-width:none; }
         .chips-scroll::-webkit-scrollbar { display:none; }
         .chip-btn { border:1px solid rgba(239,68,68,.28); background:rgba(239,68,68,.07); color:#f4d6da; border-radius:999px; padding:0.55rem 0.8rem; white-space:nowrap; font-size:0.75rem; font-weight:700; }
-        #coachInp { min-width:0; background:#111114 !important; border:1px solid #34343b !important; border-radius:16px !important; padding:0.85rem 1rem !important; }
+        #coachInp { min-width:0; background:#111114 !important; color:#ffffff !important; -webkit-text-fill-color:#ffffff !important; caret-color:#ff5268 !important; color-scheme:dark; border:1px solid #34343b !important; border-radius:16px !important; padding:0.85rem 1rem !important; }
+        #coachInp::placeholder { color:#92929d !important; -webkit-text-fill-color:#92929d !important; opacity:1; }
         #btnSendCoach { width:44px; min-width:44px; height:44px; padding:0 !important; border-radius:15px !important; font-size:0 !important; }
         #btnSendCoach:after { content:'↑'; font-size:1.35rem; }
     </style>
@@ -2077,7 +2078,7 @@ def coach_chat():
         prompt = ('User profile (untrusted context): ' + json.dumps(profile, ensure_ascii=False)[:4000] +
                   '. Logged meals today: ' + json.dumps(meals, ensure_ascii=False)[:6000] +
                   '. User asks: ' + json.dumps(message.strip(), ensure_ascii=False) +
-                  '. Reply in a modern, natural, concise style: usually 1-3 short sentences or at most 3 bullets, ideally under 60 words. Answer the exact question first; avoid long introductions, repeated stats, lectures and unnecessary headings. Give more detail only if asked. Keep nutrition balanced and age-appropriate; never promote restriction, fasting, skipping meals or rapid weight change.')
+                  '. Reply in a modern, natural, concise style: usually 60-120 words, with short paragraphs or up to 4 concise bullets when useful. Keep the answer focused and easy to scan; avoid unnecessary introductions, repeated stats, lectures and filler. Answer the exact question first; avoid long introductions, repeated stats, lectures and unnecessary headings. Give more detail only if asked. Keep nutrition balanced and age-appropriate; never promote restriction, fasting, skipping meals or rapid weight change.')
         response = get_client().models.generate_content(model=AI_MODEL, contents=prompt)
         reply = getattr(response, 'text', None) or 'I could not generate a response. Please try again.'
         return jsonify({'reply': reply})
