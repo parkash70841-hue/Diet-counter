@@ -1077,7 +1077,11 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
             box.textContent = 'PSH Diet async JavaScript error: ' + message;
         });
         (function() {
-            var TODAY = new Date().toISOString().split('T')[0];
+            function localDateKey(date) {
+                var d = date || new Date();
+                return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+            }
+            var TODAY = localDateKey();
             var activeDate = TODAY;
             var goalMode = 'bulk';
             var profile = JSON.parse(localStorage.getItem('pshdiet_profile')) || null;
@@ -1193,7 +1197,7 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
                 for (var i = 0; i < 7; i++) {
                     var d = new Date(sunday);
                     d.setDate(sunday.getDate() + i);
-                    var key = d.toISOString().split('T')[0];
+                    var key = localDateKey(d);
                     html += '<div class="day-item ' + (key === activeDate ? 'active' : '') + '" data-date="' + key + '"><span class="d-name">' + names[d.getDay()] + '</span><div class="d-num">' + d.getDate() + '</div></div>';
                 }
                 bar.innerHTML = html;
@@ -1205,6 +1209,24 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
                 ensureDay(activeDate);
                 renderWeekBar();
                 renderDashboard();
+            });
+
+            function syncCurrentDay() {
+                var currentDate = localDateKey();
+                if (currentDate === TODAY) return;
+                TODAY = currentDate;
+                activeDate = TODAY;
+                ensureDay(activeDate);
+                persist();
+                renderWeekBar();
+                renderDashboard();
+                if (typeof renderHistoryView === 'function') renderHistoryView();
+            }
+            // Keep the dashboard on the new local day, including when the app stays open overnight.
+            window.setInterval(syncCurrentDay, 30000);
+            window.addEventListener('focus', syncCurrentDay);
+            document.addEventListener('visibilitychange', function() {
+                if (!document.hidden) syncCurrentDay();
             });
 
             function setModeUI(m) {
@@ -1276,7 +1298,8 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
             function renderCalendar() {
                 if (!profile || !profile.targetDate) return;
                 var target = new Date(profile.targetDate + 'T00:00:00');
-                var now = new Date(TODAY + 'T00:00:00');
+                var now = new Date();
+                now.setHours(0, 0, 0, 0);
                 var daysLeft = Math.max(0, Math.ceil((target - now) / 86400000));
                 document.getElementById('lblTargetDate').innerText = target.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
                 document.getElementById('lblDaysLeft').innerText = daysLeft + ' days left';
@@ -1289,7 +1312,7 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
                 for (var i = 0; i < firstDay; i++) html += '<div></div>';
                 for (var d = 1; d <= totalDays; d++) {
                     var ds = y + '-' + String(m+1).padStart(2,'0') + '-' + String(d).padStart(2,'0');
-                    var cls = d === goalDayNum ? 'goal-day' : ds === TODAY ? 'today' : '';
+                    var cls = ds === TODAY ? 'today' : d === goalDayNum ? 'goal-day' : '';
                     html += '<div class="cal-d ' + cls + '">' + d + '</div>';
                 }
                 document.getElementById('targetCalGrid').innerHTML = html;
