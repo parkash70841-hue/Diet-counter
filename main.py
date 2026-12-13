@@ -1,5 +1,6 @@
 import os
 import json
+import re
 import base64
 import logging
 import time
@@ -802,8 +803,7 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
         .chips-scroll { display:flex; gap:0.5rem; overflow-x:auto; padding:0.2rem 0 0.8rem; scrollbar-width:none; }
         .chips-scroll::-webkit-scrollbar { display:none; }
         .chip-btn { border:1px solid rgba(239,68,68,.28); background:rgba(239,68,68,.07); color:#f4d6da; border-radius:999px; padding:0.55rem 0.8rem; white-space:nowrap; font-size:0.75rem; font-weight:700; }
-        #coachInp { min-width:0; background:#111114 !important; color:#ffffff !important; -webkit-text-fill-color:#ffffff !important; caret-color:#ff5268 !important; color-scheme:dark; border:1px solid #34343b !important; border-radius:16px !important; padding:0.85rem 1rem !important; }
-        #coachInp::placeholder { color:#92929d !important; -webkit-text-fill-color:#92929d !important; opacity:1; }
+        #coachInp { min-width:0; background:#111114 !important; border:1px solid #34343b !important; border-radius:16px !important; padding:0.85rem 1rem !important; }
         #btnSendCoach { width:44px; min-width:44px; height:44px; padding:0 !important; border-radius:15px !important; font-size:0 !important; }
         #btnSendCoach:after { content:'↑'; font-size:1.35rem; }
     </style>
@@ -1715,7 +1715,7 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
                     return '<div style="background:var(--surface-2); border:1px solid var(--border); border-radius:14px; padding:0.85rem; margin-bottom:0.65rem;"><div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.5rem;"><div><div style="font-weight:800; font-size:0.92rem;">' + it.name + '</div><div style="font-size:0.74rem; color:var(--muted); margin-top:0.15rem;"><strong style="color:var(--red);">' + c + ' kcal</strong> • P: ' + p + 'g • C: ' + cb + 'g • F: ' + f + 'g</div></div><div class="stepper-box" style="margin-top:0;"><button type="button" class="step-btn" data-pact="dec" data-pidx="' + idx + '">−</button><span style="font-size:0.82rem; font-weight:800; min-width:34px; text-align:center;">' + it.qty + 'x</span><button type="button" class="step-btn" data-pact="inc" data-pidx="' + idx + '">+</button></div></div></div>';
                 }).join('');
                 var body = document.getElementById('modalContent');
-                body.innerHTML = '<p style="font-size:0.78rem; color:var(--muted); margin-bottom:0.75rem;">Adjust each food quantity (− / +) before logging to your daily tracker:</p><div id="pendingListWrap">' + rows + '</div><div style="display:grid; grid-template-columns:repeat(4,1fr); gap:0.5rem; text-align:center; background:#18181d; border:1px solid rgba(239,68,68,0.3); padding:0.75rem; border-radius:12px; margin:0.85rem 0 1rem;"><div><div style="font-size:0.68rem; color:var(--muted);">Total Cal</div><strong>' + Math.round(tCal) + '</strong></div><div><div style="font-size:0.68rem; color:var(--muted);">Protein</div><strong style="color:var(--red);">' + (Math.round(tProt*10)/10) + 'g</strong></div><div><div style="font-size:0.68rem; color:var(--muted);">Carbs</div><strong>' + (Math.round(tCarb*10)/10) + 'g</strong></div><div><div style="font-size:0.68rem; color:var(--muted);">Fats</div><strong>' + (Math.round(tFat*10)/10) + 'g</strong></div></div><button type="button" id="btnConfirmPending" class="btn-primary">+ Log ' + pendingItems.length + ' Item' + (pendingItems.length > 1 ? 's' : '') + ' (' + Math.round(tCal) + ' kcal)</button>';
+                body.innerHTML = '<p style="font-size:0.78rem; color:var(--muted); margin-bottom:0.45rem;">AI nutrition values are estimates; portion size, recipe and added oil/ghee can change them.</p><p style="font-size:0.78rem; color:var(--muted); margin-bottom:0.75rem;">Adjust each food quantity (− / +) before logging to your daily tracker:</p><div id="pendingListWrap">' + rows + '</div><div style="display:grid; grid-template-columns:repeat(4,1fr); gap:0.5rem; text-align:center; background:#18181d; border:1px solid rgba(239,68,68,0.3); padding:0.75rem; border-radius:12px; margin:0.85rem 0 1rem;"><div><div style="font-size:0.68rem; color:var(--muted);">Total Cal</div><strong>' + Math.round(tCal) + '</strong></div><div><div style="font-size:0.68rem; color:var(--muted);">Protein</div><strong style="color:var(--red);">' + (Math.round(tProt*10)/10) + 'g</strong></div><div><div style="font-size:0.68rem; color:var(--muted);">Carbs</div><strong>' + (Math.round(tCarb*10)/10) + 'g</strong></div><div><div style="font-size:0.68rem; color:var(--muted);">Fats</div><strong>' + (Math.round(tFat*10)/10) + 'g</strong></div></div><button type="button" id="btnConfirmPending" class="btn-primary">+ Log ' + pendingItems.length + ' Item' + (pendingItems.length > 1 ? 's' : '') + ' (' + Math.round(tCal) + ' kcal)</button>';
                 document.getElementById('pendingListWrap').addEventListener('click', function(e) {
                     var btn = e.target.closest('[data-pact]');
                     if (!btn) return;
@@ -2020,15 +2020,53 @@ def scan_food():
             return jsonify({'error': 'Image dimensions are too large.'}), 413
         except Exception:
             return jsonify({'error': 'The uploaded image could not be read.'}), 400
-        prompt = ('Identify the distinct foods visible. Estimate nutrition for one standard serving and set qty to visible servings. '
-                  'Return only valid JSON: {"items":[{"name":"Food Name","qty":1,"calories":200,"protein":10,"carbs":25,"fats":6}]}')
+        prompt = (
+            'Identify only foods clearly visible in the image; do not invent hidden ingredients or extra servings. '
+            'Return nutrition PER ONE COUNTABLE UNIT and put the number of visible units in qty. '
+            'Examples: one medium plain wheat roti is one unit; one whole egg is one unit; one bowl of dal is one bowl unit. '
+            'Do not multiply nutrition by qty yourself because the app multiplies per-unit values by qty. '
+            'Estimate realistic portions and distinguish small, medium and large items. Do not treat the entire plate as one food. '
+            'Do not assume ghee, butter, oil, sugar, sauces or fillings unless visible or clearly part of the named dish. '
+            'Use realistic food composition values and avoid inflated calories or protein. If the portion or identity is unclear, '
+            'choose a modest typical estimate rather than claiming exact grams. '
+            'Return ONLY valid JSON: {"items":[{"name":"Food Name","qty":1,"calories":110,"protein":3.5,"carbs":20,"fats":2.5}]}'
+        )
         response = get_client().models.generate_content(model=AI_MODEL, contents=[img, prompt])
         parsed = parse_ai_json(response)
         if isinstance(parsed, dict) and 'items' in parsed:
-            return jsonify(parsed)
-        if isinstance(parsed, list):
-            return jsonify({'items': parsed})
-        return jsonify({'items': [parsed]})
+            items = parsed['items']
+        elif isinstance(parsed, list):
+            items = parsed
+        else:
+            items = [parsed]
+
+        if not isinstance(items, list):
+            return jsonify({'error': 'The scanner could not interpret the food clearly. Please try another photo or enter it manually.'}), 502
+
+        # Approximate per-unit reference values for common plain foods.
+        # These prevent the vision model from returning wildly inflated values.
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get('name', '')).strip().lower()
+            plain_roti = re.search(r'\\b(roti|chapati|chapatti|phulka)\\b', name) and not re.search(r'\\b(paratha|naan|kulcha|puri|fried|stuffed)\\b', name)
+            plain_egg = re.search(r'\\b(boiled egg|hard boiled egg|whole egg|egg)\\b', name) and not re.search(r'\\b(omelette|omelet|bhurji|curry|roll|fried rice|scramble)\\b', name)
+
+            if plain_roti:
+                item.update({'calories': 104, 'protein': 3.5, 'carbs': 20, 'fats': 0.5})
+            elif plain_egg:
+                item.update({'calories': 78, 'protein': 6.3, 'carbs': 0.6, 'fats': 5.3})
+
+            try:
+                qty = float(item.get('qty', 1))
+                item['qty'] = min(20, max(0.5, qty)) if qty > 0 else 1
+            except (TypeError, ValueError):
+                item['qty'] = 1
+
+        return jsonify({
+            'items': items,
+            'notice': 'Nutrition values are estimates. Actual values vary with portion size, recipe and added oil or ghee.'
+        })
     except Exception:
         app.logger.exception('AI food photo analysis failed')
         return jsonify({'error': 'Food photo analysis is temporarily unavailable. Please try again later.'}), 502
@@ -2078,7 +2116,7 @@ def coach_chat():
         prompt = ('User profile (untrusted context): ' + json.dumps(profile, ensure_ascii=False)[:4000] +
                   '. Logged meals today: ' + json.dumps(meals, ensure_ascii=False)[:6000] +
                   '. User asks: ' + json.dumps(message.strip(), ensure_ascii=False) +
-                  '. Reply in a modern, natural, concise style: usually 60-120 words, with short paragraphs or up to 4 concise bullets when useful. Keep the answer focused and easy to scan; avoid unnecessary introductions, repeated stats, lectures and filler. Answer the exact question first; avoid long introductions, repeated stats, lectures and unnecessary headings. Give more detail only if asked. Keep nutrition balanced and age-appropriate; never promote restriction, fasting, skipping meals or rapid weight change.')
+                  '. Reply in a modern, natural, concise style: usually 1-3 short sentences or at most 3 bullets, ideally under 60 words. Answer the exact question first; avoid long introductions, repeated stats, lectures and unnecessary headings. Give more detail only if asked. Keep nutrition balanced and age-appropriate; never promote restriction, fasting, skipping meals or rapid weight change.')
         response = get_client().models.generate_content(model=AI_MODEL, contents=prompt)
         reply = getattr(response, 'text', None) or 'I could not generate a response. Please try again.'
         return jsonify({'reply': reply})
