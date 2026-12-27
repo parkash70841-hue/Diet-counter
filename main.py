@@ -5,38 +5,208 @@ import base64
 import logging
 import time
 import threading
-from collections import defaultdict
+import sqlite3
+from contextlib import closing
 from functools import wraps
 from io import BytesIO
 from PIL import Image, ImageOps
-from flask import Flask, request, jsonify, make_response
+from flask import Flask, request, jsonify, make_response, session
+from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.security import generate_password_hash, check_password_hash
 from google import genai
 
 app = Flask(__name__)
+# Render sits behind one trusted reverse proxy. Only trust forwarded client IP
+# and scheme headers from that proxy; do not trust forwarded host headers.
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=0, x_port=0, x_prefix=0)
+# A stable SECRET_KEY and PostgreSQL DATABASE_URL must be configured in Render
+# before enabling persistent accounts. Guest tracking remains browser-local.
+_secret_key = os.environ.get('SECRET_KEY', '').strip()
+_database_url = os.environ.get('DATABASE_URL', '').strip()
+if _database_url and len(_secret_key) < 32:
+    raise RuntimeError('SECRET_KEY must be configured (at least 32 characters) when DATABASE_URL is enabled.')
+app.secret_key = _secret_key or None  # Guest mode can run without account sessions.
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE='Lax',
+    SESSION_COOKIE_SECURE=os.environ.get('COOKIE_SECURE', 'true').lower() == 'true',
+    PERMANENT_SESSION_LIFETIME=60 * 60 * 24 * 30,
+    SESSION_REFRESH_EACH_REQUEST=False,
+)
+if _database_url.startswith('postgres://'):
+    _database_url = 'postgresql://' + _database_url[len('postgres://'):]
+_db_ready = False
+_db_init_lock = threading.Lock()
+
+class UserRecord:
+    def __init__(self, row):
+        self.id, self.username, self.display_name, self.password_hash, self.is_active = row
+    def public_dict(self):
+        return {'id': self.id, 'username': self.username, 'display_name': self.display_name}
+
+def db_connect(initialize_schema=False):
+    if not _database_url:
+        raise RuntimeError('DATABASE_URL is not configured')
+    if _database_url.startswith('sqlite:///'):
+        path = _database_url[len('sqlite:///'):]
+        conn = sqlite3.connect(path)
+        conn.execute('PRAGMA foreign_keys=ON')
+        return conn
+    if _database_url.startswith(('postgresql://', 'postgresql+psycopg://')):
+        import psycopg
+        from psycopg.rows import tuple_row
+        url = _database_url.replace('postgresql+psycopg://', 'postgresql://', 1)
+        conn = psycopg.connect(url, row_factory=tuple_row)
+        # Create the isolated schema only during database initialization. Every
+        # connection still selects it, but ordinary requests never run DDL.
+        try:
+            if initialize_schema:
+                conn.execute('CREATE SCHEMA IF NOT EXISTS pshdiet')
+            conn.execute('SET search_path TO pshdiet, public')
+        except Exception:
+            conn.close()
+            raise
+        return conn
+    raise RuntimeError('DATABASE_URL must use PostgreSQL or SQLite')
+
+def db_execute(conn, sql, params=()):
+    if isinstance(conn, sqlite3.Connection):
+        return conn.execute(sql.replace('%s', '?'), params)
+    return conn.execute(sql, params)
+
+def ensure_database():
+    global _db_ready
+    if not _database_url or _db_ready:
+        return
+    with _db_init_lock:
+        if _db_ready:
+            return
+        conn = db_connect(initialize_schema=True)
+        try:
+            if isinstance(conn, sqlite3.Connection):
+                db_execute(conn, '''CREATE TABLE IF NOT EXISTS users (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username VARCHAR(24) NOT NULL UNIQUE,
+                    display_name VARCHAR(60) NOT NULL,
+                    password_hash VARCHAR(255) NOT NULL,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    is_active BOOLEAN NOT NULL DEFAULT 1
+                )''')
+            else:
+                db_execute(conn, '''CREATE TABLE IF NOT EXISTS users (
+                    id BIGSERIAL PRIMARY KEY,
+                    username VARCHAR(24) NOT NULL UNIQUE,
+                    display_name VARCHAR(60) NOT NULL,
+                    password_hash VARCHAR(255) NOT NULL,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    is_active BOOLEAN NOT NULL DEFAULT TRUE
+                )''')
+            db_execute(conn, '''CREATE TABLE IF NOT EXISTS auth_rate_limits (
+                rate_key VARCHAR(255) PRIMARY KEY,
+                window_start BIGINT NOT NULL,
+                hit_count INTEGER NOT NULL
+            )''')
+            conn.commit()
+            _db_ready = True
+        finally:
+            conn.close()
+
+@app.before_request
+def initialize_database_once():
+    if _database_url:
+        try:
+            ensure_database()
+        except Exception:
+            app.logger.exception('Database initialization failed')
+            if request.path.startswith('/api/auth/'):
+                return jsonify({'error': 'Account services are temporarily unavailable. Guest tracking remains available.'}), 503
+
+@app.before_request
+def protect_account_posts():
+    # Same-origin protection for account mutations. Honor Render's forwarded
+    # scheme when present, without trusting arbitrary forwarded host headers.
+    if request.path in {'/api/auth/register', '/api/auth/login', '/api/auth/logout'} and request.method == 'POST':
+        from urllib.parse import urlsplit
+        source = request.headers.get('Origin') or request.headers.get('Referer')
+        if not source:
+            return jsonify({'error': 'Request origin could not be verified.'}), 403
+        try:
+            parsed = urlsplit(source)
+            expected_host = (request.host or '').lower().rstrip('.')
+            supplied_host = (parsed.netloc or '').lower().rstrip('.')
+            if not parsed.hostname or supplied_host != expected_host:
+                return jsonify({'error': 'Cross-origin request blocked.'}), 403
+            forwarded_proto = request.headers.get('X-Forwarded-Proto', '').split(',')[0].strip().lower()
+            expected_scheme = forwarded_proto if forwarded_proto in {'http', 'https'} else request.scheme.lower()
+            if parsed.scheme.lower() != expected_scheme:
+                return jsonify({'error': 'Request origin scheme could not be verified.'}), 403
+            if parsed.username or parsed.password:
+                return jsonify({'error': 'Request origin could not be verified.'}), 403
+        except Exception:
+            return jsonify({'error': 'Request origin could not be verified.'}), 403
+
 app.config['MAX_CONTENT_LENGTH'] = 10 * 1024 * 1024  # hard cap for all incoming requests
 app.config['MAX_FORM_MEMORY_SIZE'] = 256 * 1024
 app.logger.setLevel(logging.INFO)
-_rate_lock = threading.Lock()
-_rate_hits = defaultdict(list)
+_memory_rate_limits = {}
+_memory_rate_lock = threading.Lock()
 
-def rate_limit(max_requests, window_seconds=60):
-    # Per-worker in-memory limiter. For multi-worker/multi-instance production,
-    # replace with a shared Redis-backed limiter.
+def rate_limit(max_requests, window_seconds=60, shared=False):
+    # Public/guest AI endpoints use a bounded per-worker in-memory limiter so
+    # they remain available even when optional account storage is unavailable.
+    # Account endpoints opt into the database-backed shared limiter.
     def decorate(func):
         @wraps(func)
         def wrapped(*args, **kwargs):
-            now = time.time()
-            key = (request.remote_addr or 'unknown', request.endpoint or request.path)
-            with _rate_lock:
-                hits = [stamp for stamp in _rate_hits[key] if now - stamp < window_seconds]
-                if len(hits) >= max_requests:
-                    _rate_hits[key] = hits
-                    return jsonify({'error': 'Too many requests. Please wait a minute and try again.'}), 429
-                hits.append(now)
-                _rate_hits[key] = hits
+            now = int(time.time())
+            bucket = now - (now % window_seconds)
+            ip = request.remote_addr or 'unknown'
+            rate_key = f"{ip}:{request.endpoint or request.path}"
+
+            if not shared:
+                key = (rate_key, bucket)
+                with _memory_rate_lock:
+                    expired = [k for k in _memory_rate_limits if k[1] != bucket]
+                    for old_key in expired:
+                        _memory_rate_limits.pop(old_key, None)
+                    count = _memory_rate_limits.get(key, 0) + 1
+                    _memory_rate_limits[key] = count
+                    if len(_memory_rate_limits) > 10000:
+                        _memory_rate_limits.clear()
+                        _memory_rate_limits[key] = count
+            else:
+                if not _database_url:
+                    return jsonify({'error': 'Account protection is temporarily unavailable.'}), 503
+                conn = None
+                try:
+                    conn = db_connect()
+                    row = db_execute(conn, '''INSERT INTO auth_rate_limits (rate_key, window_start, hit_count)
+                        VALUES (%s, %s, 1)
+                        ON CONFLICT (rate_key) DO UPDATE SET
+                            window_start = excluded.window_start,
+                            hit_count = CASE
+                                WHEN auth_rate_limits.window_start = excluded.window_start
+                                THEN auth_rate_limits.hit_count + 1
+                                ELSE 1
+                            END
+                        RETURNING hit_count''', (rate_key, bucket)).fetchone()
+                    conn.commit()
+                    count = row[0]
+                except Exception:
+                    if conn is not None:
+                        conn.rollback()
+                    app.logger.exception('Authentication rate limiter failed')
+                    return jsonify({'error': 'Account protection is temporarily unavailable.'}), 503
+                finally:
+                    if conn is not None:
+                        conn.close()
+
+            if count > max_requests:
+                return jsonify({'error': 'Too many requests. Please wait before trying again.'}), 429
             return func(*args, **kwargs)
         return wrapped
     return decorate
+
 AI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-3.5-flash-lite')
 
 # Keep one live Gemini client per worker. Creating short-lived clients for each
@@ -98,7 +268,7 @@ def request_too_large(_error):
 def rate_limit_exceeded(_error):
     return jsonify({'error': 'Too many requests. Please wait a minute and try again.'}), 429
 
-HTML_TEMPLATE = '''<!DOCTYPE html>
+HTML_TEMPLATE = r'''<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -1881,7 +2051,7 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
 
             function formatReply(txt) {
                 return txt.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-                    .replace(/###\s*(.+)/g, '<div style="font-weight:800; color:var(--red); margin:0.55rem 0 0.25rem;">$1</div>')
+                    .replace(/###\\s*(.+)/g, '<div style="font-weight:800; color:var(--red); margin:0.55rem 0 0.25rem;">$1</div>')
                     .replace(/\*\*(.+?)\*\*/g, '<strong style="color:#fff;">$1</strong>')
                     .replace(/^\*\s+(.+)/gm, '<div style="padding-left:0.75rem; margin:0.2rem 0;">• $1</div>')
                     .replace(/\\n/g, '<br>');
@@ -1952,6 +2122,111 @@ HTML_TEMPLATE = '''<!DOCTYPE html>
 </body>
 </html>'''
 
+def find_user_by_id(user_id):
+    conn = db_connect()
+    try:
+        row = db_execute(conn, 'SELECT id, username, display_name, password_hash, is_active FROM users WHERE id=%s', (user_id,)).fetchone()
+        return UserRecord(row) if row else None
+    finally:
+        conn.close()
+
+@app.route('/api/auth/status', methods=['GET'])
+def auth_status():
+    if not app.secret_key:
+        return jsonify({'authenticated': False, 'mode': 'guest'})
+    user_id = session.get('user_id')
+    if not user_id or not _database_url:
+        return jsonify({'authenticated': False, 'mode': 'guest'})
+    try:
+        user = find_user_by_id(user_id)
+    except Exception:
+        app.logger.exception('Account status lookup failed')
+        return jsonify({'authenticated': False, 'mode': 'guest'})
+    if not user or not user.is_active:
+        session.clear()
+        return jsonify({'authenticated': False, 'mode': 'guest'})
+    return jsonify({'authenticated': True, 'mode': 'account', 'user': user.public_dict()})
+
+@app.route('/api/auth/register', methods=['POST'])
+@rate_limit(5, 300, shared=True)
+def auth_register():
+    if not app.secret_key:
+        return jsonify({'error': 'Account security is not configured. Guest mode is still available.'}), 503
+    if not _database_url:
+        return jsonify({'error': 'Account publishing is not configured yet. Guest mode is still available.'}), 503
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Please send a valid JSON request.'}), 400
+    username = str(data.get('username', '')).strip().lower()
+    display_name = str(data.get('display_name', '')).strip()
+    password = data.get('password', '')
+    if not re.fullmatch(r'[a-z0-9_]{3,24}', username):
+        return jsonify({'error': 'Username must be 3–24 characters using letters, numbers or underscores.'}), 400
+    if not display_name or len(display_name) > 60:
+        return jsonify({'error': 'Display name must be 1–60 characters.'}), 400
+    if not isinstance(password, str) or len(password) < 12 or len(password) > 128:
+        return jsonify({'error': 'Password must be between 12 and 128 characters.'}), 400
+    conn = None
+    try:
+        conn = db_connect()
+        db_execute(conn, 'INSERT INTO users (username, display_name, password_hash) VALUES (%s, %s, %s)',
+                   (username, display_name, generate_password_hash(password, method='scrypt')))
+        conn.commit()
+        row = db_execute(conn, 'SELECT id, username, display_name, password_hash, is_active FROM users WHERE username=%s', (username,)).fetchone()
+        user = UserRecord(row)
+    except Exception as exc:
+        if conn is not None:
+            conn.rollback()
+        if 'unique' in str(exc).lower() or 'duplicate' in str(exc).lower():
+            return jsonify({'error': 'That username is already taken.'}), 409
+        app.logger.exception('Account registration failed')
+        return jsonify({'error': 'Account services are temporarily unavailable. Please try again.'}), 503
+    finally:
+        if conn is not None:
+            conn.close()
+    session.clear()
+    session['user_id'] = user.id
+    session.permanent = True
+    return jsonify({'created': True, 'user': user.public_dict()}), 201
+
+@app.route('/api/auth/login', methods=['POST'])
+@rate_limit(8, 300, shared=True)
+def auth_login():
+    if not app.secret_key:
+        return jsonify({'error': 'Account security is not configured. Guest mode is still available.'}), 503
+    if not _database_url:
+        return jsonify({'error': 'Account publishing is not configured yet. Guest mode is still available.'}), 503
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Please send a valid JSON request.'}), 400
+    username = str(data.get('username', '')).strip().lower()
+    password = data.get('password', '')
+    if not isinstance(password, str) or len(password) > 128:
+        return jsonify({'error': 'Invalid username or password.'}), 401
+    try:
+        conn = db_connect()
+        try:
+            row = db_execute(conn, 'SELECT id, username, display_name, password_hash, is_active FROM users WHERE username=%s', (username,)).fetchone()
+        finally:
+            conn.close()
+    except Exception:
+        app.logger.exception('Account login database lookup failed')
+        return jsonify({'error': 'Account services are temporarily unavailable. Please try again.'}), 503
+    user = UserRecord(row) if row else None
+    if not user or not user.is_active or not check_password_hash(user.password_hash, password):
+        return jsonify({'error': 'Invalid username or password.'}), 401
+    session.clear()
+    session['user_id'] = user.id
+    session.permanent = True
+    return jsonify({'authenticated': True, 'user': user.public_dict()})
+
+@app.route('/api/auth/logout', methods=['POST'])
+def auth_logout():
+    if not app.secret_key:
+        return jsonify({'logged_out': True})
+    session.clear()
+    return jsonify({'logged_out': True})
+
 @app.route('/')
 def index():
     return HTML_TEMPLATE
@@ -1981,7 +2256,7 @@ def service_worker():
 
 @app.route('/privacy')
 def privacy_policy():
-    html = """<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='theme-color' content='#09090b'><title>PSH Diet Privacy</title><style>body{margin:0;background:#09090b;color:#fafafa;font:16px/1.6 system-ui,sans-serif}main{max-width:760px;margin:36px auto;padding:24px}h1,h2{line-height:1.2}h2{margin-top:28px;color:#fca5a5}a{color:#fca5a5}p,li{color:#d4d4d8}</style></head><body><main><h1>PSH Diet — Privacy & Data Information</h1><p><strong>Last updated: 10 December 2026</strong></p><p>PSH Diet is a nutrition tracking web app. This page explains what information the app handles and where it is stored.</p><h2>Information stored on your device</h2><p>Your profile, food log, custom foods and history are stored in your browser's local storage on the device you use. They are not automatically synced to a PSH Diet account or across devices. Anyone with access to your unlocked device or browser profile may be able to view this information.</p><h2>Information sent for AI features</h2><p>When you use AI food text analysis, AI Coach or food-photo analysis, the relevant text, profile/meal context, or selected food image is sent to the PSH Diet server. The server sends the required prompt or image to the Google Gemini API to generate a response. Do not submit information you do not want processed by these services. The Gemini API provider's terms and privacy documentation also apply to that processing.</p><h2>Photos</h2><p>Food photos submitted for analysis are processed in memory by the server and are not intentionally saved as user photo files by PSH Diet. Avoid including faces, addresses, documents or other unrelated personal information in food photos.</p><h2>Service and security data</h2><p>The hosting provider may process technical information such as IP address, request time and error logs to operate and protect the service. PSH Diet does not ask you to create an account.</p><h2>Your choices and deletion</h2><ul><li>You can clear PSH Diet's locally stored information by clearing this site's data/storage in your browser settings.</li><li>Clearing browser data may permanently erase your locally stored food history and profile. Export or otherwise save anything you need first, if an export feature is available.</li><li>You can avoid sending information to AI services by not using the AI features.</li></ul><h2>Children and sensitive information</h2><p>Do not use PSH Diet to submit highly sensitive personal information. If you are under the age required by the applicable service terms, use the service only with the permission and involvement of a parent or guardian where required.</p><h2>Changes and contact</h2><p>This notice may be updated as the app changes. For questions about this app, contact the developer through <a href='https://www.instagram.com/prksh.fitness/'>@prksh.fitness</a>.</p><p><a href='/'>Return to PSH Diet</a></p></main></body></html>"""
+    html = """<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='theme-color' content='#09090b'><title>PSH Diet Privacy</title><style>body{margin:0;background:#09090b;color:#fafafa;font:16px/1.6 system-ui,sans-serif}main{max-width:760px;margin:36px auto;padding:24px}h1,h2{line-height:1.2}h2{margin-top:28px;color:#fca5a5}a{color:#fca5a5}p,li{color:#d4d4d8}</style></head><body><main><h1>PSH Diet — Privacy & Data Information</h1><p><strong>Last updated: 10 December 2026</strong></p><p>PSH Diet is a nutrition tracking web app. This page explains what information the app handles and where it is stored.</p><h2>Information stored on your device</h2><p>Your profile, food log, custom foods and history are stored in your browser's local storage on the device you use. They are not automatically synced to a PSH Diet account or across devices. Anyone with access to your unlocked device or browser profile may be able to view this information.</p><h2>Information sent for AI features</h2><p>When you use AI food text analysis, AI Coach or food-photo analysis, the relevant text, profile/meal context, or selected food image is sent to the PSH Diet server. The server sends the required prompt or image to the Google Gemini API to generate a response. Do not submit information you do not want processed by these services. The Gemini API provider's terms and privacy documentation also apply to that processing.</p><h2>Photos</h2><p>Food photos submitted for analysis are processed in memory by the server and are not intentionally saved as user photo files by PSH Diet. Avoid including faces, addresses, documents or other unrelated personal information in food photos.</p><h2>Service and security data</h2><p>The hosting provider may process technical information such as IP address, request time and error logs to operate and protect the service. Personal tracking remains available in guest mode. Optional username/password accounts are intended for community publishing and require server-side database configuration. Use a unique password and do not reuse passwords from other services.</p><h2>Your choices and deletion</h2><ul><li>You can clear PSH Diet's locally stored information by clearing this site's data/storage in your browser settings.</li><li>Clearing browser data may permanently erase your locally stored food history and profile. Export or otherwise save anything you need first, if an export feature is available.</li><li>You can avoid sending information to AI services by not using the AI features.</li></ul><h2>Children and sensitive information</h2><p>Do not use PSH Diet to submit highly sensitive personal information. If you are under the age required by the applicable service terms, use the service only with the permission and involvement of a parent or guardian where required.</p><h2>Changes and contact</h2><p>This notice may be updated as the app changes. For questions about this app, contact the developer through <a href='https://www.instagram.com/prksh.fitness/'>@prksh.fitness</a>.</p><p><a href='/'>Return to PSH Diet</a></p></main></body></html>"""
     return make_response(html, 200, {'Content-Type': 'text/html; charset=utf-8'})
 
 @app.route('/scan_food', methods=['POST'])
@@ -2049,8 +2324,8 @@ def scan_food():
             if not isinstance(item, dict):
                 continue
             name = str(item.get('name', '')).strip().lower()
-            plain_roti = re.search(r'\\b(roti|chapati|chapatti|phulka)\\b', name) and not re.search(r'\\b(paratha|naan|kulcha|puri|fried|stuffed)\\b', name)
-            plain_egg = re.search(r'\\b(boiled egg|hard boiled egg|whole egg|egg)\\b', name) and not re.search(r'\\b(omelette|omelet|bhurji|curry|roll|fried rice|scramble)\\b', name)
+            plain_roti = re.search(r'\b(roti|chapati|chapatti|phulka)\b', name) and not re.search(r'\b(paratha|naan|kulcha|puri|fried|stuffed)\b', name)
+            plain_egg = re.search(r'\b(boiled egg|hard boiled egg|whole egg|egg)\b', name) and not re.search(r'\b(omelette|omelet|bhurji|curry|roll|fried rice|scramble)\b', name)
 
             if plain_roti:
                 item.update({'calories': 104, 'protein': 3.5, 'carbs': 20, 'fats': 0.5})
