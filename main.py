@@ -106,25 +106,6 @@ def ensure_database():
                 window_start BIGINT NOT NULL,
                 hit_count INTEGER NOT NULL
             )''')
-            if isinstance(conn, sqlite3.Connection):
-                db_execute(conn, '''CREATE TABLE IF NOT EXISTS recipe_submissions (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    user_id INTEGER NOT NULL,
-                    title VARCHAR(100) NOT NULL,
-                    content TEXT NOT NULL,
-                    status VARCHAR(16) NOT NULL DEFAULT 'pending',
-                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
-                )''')
-            else:
-                db_execute(conn, '''CREATE TABLE IF NOT EXISTS recipe_submissions (
-                    id BIGSERIAL PRIMARY KEY,
-                    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                    title VARCHAR(100) NOT NULL,
-                    content TEXT NOT NULL,
-                    status VARCHAR(16) NOT NULL DEFAULT 'pending',
-                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-                )''')
             conn.commit()
             _db_ready = True
         finally:
@@ -144,7 +125,7 @@ def initialize_database_once():
 def protect_account_posts():
     # Same-origin protection for account mutations. Honor Render's forwarded
     # scheme when present, without trusting arbitrary forwarded host headers.
-    if request.path in {'/api/auth/register', '/api/auth/login', '/api/auth/logout', '/api/auth/account', '/api/recipes', '/api/admin/recipes'} and request.method in {'POST', 'DELETE'}:
+    if request.path in {'/api/auth/register', '/api/auth/login', '/api/auth/logout'} and request.method == 'POST':
         from urllib.parse import urlsplit
         source = request.headers.get('Origin') or request.headers.get('Referer')
         if not source:
@@ -995,28 +976,6 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
         #coachInp { min-width:0; background:#111114 !important; border:1px solid #34343b !important; border-radius:16px !important; padding:0.85rem 1rem !important; }
         #btnSendCoach { width:44px; min-width:44px; height:44px; padding:0 !important; border-radius:15px !important; font-size:0 !important; }
         #btnSendCoach:after { content:'↑'; font-size:1.35rem; }
-
-
-        #pageTracker .budget-grid,#pageTracker .arc-box,#pageTracker .goal-chip,#pageTracker .macros-grid,#btnModeBadge{display:none!important}
-        /* PSH Diet feature hub */
-        .hub-wrap{max-width:560px;margin:0 auto;padding:1rem 1rem 7rem}
-        .hub-tabs{display:flex;gap:.45rem;overflow:auto;margin:0 0 1rem;scrollbar-width:none}
-        .hub-tabs button,.hub-action{background:#18181d;color:#f4f4f5;border:1px solid #34343b;border-radius:12px;padding:.65rem .85rem;font-weight:750;white-space:nowrap}
-        .hub-tabs button.active,.hub-action.primary{background:#b91c1c;border-color:#ef4444;color:#fff}
-        .hub-card{background:#151519;border:1px solid #303037;border-radius:18px;padding:1rem;margin:.7rem 0}
-        .hub-card h3{margin:0 0 .55rem;font-size:1rem}.hub-muted{color:#a1a1aa;font-size:.8rem;line-height:1.5}
-        .hub-input,.hub-textarea{width:100%;box-sizing:border-box;background:#09090b;color:#fff;border:1px solid #3f3f46;border-radius:12px;padding:.8rem;margin:.35rem 0 .65rem;font:inherit}
-        .hub-textarea{min-height:90px;resize:vertical}.hub-grid{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
-        .hub-item{display:flex;justify-content:space-between;align-items:center;gap:.6rem;padding:.7rem 0;border-bottom:1px solid #303037}
-        .hub-item:last-child{border:0}.hub-pill{font-size:.7rem;color:#fecaca;background:#451a1a;border-radius:999px;padding:.25rem .55rem}
-        .hub-section{display:none}.hub-section.active{display:block}
-        .hub-top-actions{display:flex;gap:.5rem;flex-wrap:wrap;margin:.5rem 0}
-        #pshCameraLayer{display:none;position:fixed;inset:0;z-index:1000;background:#050505;padding:1rem;align-items:center;justify-content:center}
-        #pshCameraLayer .cam-panel{width:100%;max-width:520px;background:#151519;border:1px solid #38383f;border-radius:20px;padding:1rem}
-        #pshCameraVideo{width:100%;max-height:58vh;object-fit:cover;background:#000;border-radius:14px}
-        .hub-stat{font-size:1.35rem;font-weight:850}.hub-danger{background:#451a1a!important;border-color:#7f1d1d!important}
-        @media(min-width:700px){.hub-wrap{padding-top:1.5rem}.hub-grid{grid-template-columns:repeat(3,1fr)}}
-
     </style>
 </head>
 <body>
@@ -1025,7 +984,51 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
     <input type="file" id="camInput" accept="image/*" capture="environment">
     <input type="file" id="galleryInput" accept="image/*">
 
-    <div id="setupScreen"><div class="setup-card"><div style="display:flex;align-items:center;gap:.5rem;margin-bottom:.8rem"><span style="background:var(--red);color:#fff;font-size:.72rem;font-weight:900;padding:.2rem .45rem;border-radius:6px">PSH</span><span style="font-size:.78rem;font-weight:700;color:var(--red);text-transform:uppercase">Welcome</span></div><h2 style="font-size:1.3rem;font-weight:800;margin-bottom:.25rem">Set up your profile</h2><p style="font-size:.8rem;color:var(--muted);margin-bottom:1rem">Choose a display name. You can change it later in Profile & Settings. No body measurements or weight goals are needed.</p><label class="field-lbl" for="inpName">Display name</label><input type="text" id="inpName" class="field-inp" placeholder="Your name" maxlength="60"><input type="hidden" id="inpHeight" value="170"><input type="hidden" id="inpWeight" value="65"><input type="hidden" id="inpGoalWeight" value="65"><input type="hidden" id="inpTargetDate" value=""><div id="bmiBox" style="display:none"><span id="bmiPreviewVal"></span><span id="bmiPreviewStatus"></span></div><button type="button" id="btnSaveSetup" class="btn-primary">Continue</button></div></div>
+    <div id="setupScreen">
+        <div class="setup-card">
+            <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.5rem;">
+                <span style="background:var(--red); color:#fff; font-size:0.72rem; font-weight:900; padding:0.2rem 0.45rem; border-radius:6px;">PSH</span>
+                <span style="font-size:0.78rem; font-weight:700; color:var(--red); text-transform:uppercase;">Transformation Setup</span>
+            </div>
+            <h2 style="font-size:1.3rem; font-weight:800; margin-bottom:0.25rem;">Personalize Your Plan</h2>
+            <p style="font-size:0.8rem; color:var(--muted); margin-bottom:1rem;">Enter your name, Bulk/Cut goal, and target date to build your calorie & calendar roadmap.</p>
+            <label class="field-lbl">Your Name</label>
+            <input type="text" id="inpName" class="field-inp" placeholder="e.g. Om Prakash">
+            <label class="field-lbl">Select Your Goal</label>
+            <div class="mode-grid">
+                <div class="mode-opt active" data-mode="bulk">
+                    <div style="font-size:1.2rem;">💪</div>
+                    <div style="font-size:0.82rem; font-weight:800; margin-top:0.2rem;">Bulk</div>
+                    <div style="font-size:0.68rem; color:var(--muted);">Gain Muscle</div>
+                </div>
+                <div class="mode-opt" data-mode="cut">
+                    <div style="font-size:1.2rem;">🔥</div>
+                    <div style="font-size:0.82rem; font-weight:800; margin-top:0.2rem;">Cut</div>
+                    <div style="font-size:0.68rem; color:var(--muted);">Lose Fat</div>
+                </div>
+                <div class="mode-opt" data-mode="maintain">
+                    <div style="font-size:1.2rem;">⚖️</div>
+                    <div style="font-size:0.82rem; font-weight:800; margin-top:0.2rem;">Maintain</div>
+                    <div style="font-size:0.68rem; color:var(--muted);">Recomp</div>
+                </div>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem;">
+                <div><label class="field-lbl">Height (cm)</label><input type="number" id="inpHeight" class="field-inp" placeholder="175"></div>
+                <div><label class="field-lbl">Current Weight (kg)</label><input type="number" id="inpWeight" class="field-inp" placeholder="70"></div>
+            </div>
+            <div id="bmiBox" style="display:none; background:var(--surface-2); border:1px solid var(--border); border-radius:14px; padding:0.85rem; text-align:center; margin-bottom:1rem;">
+                <div style="font-size:0.72rem; color:var(--muted);">CALCULATED BMI</div>
+                <div style="font-size:1.65rem; font-weight:800; color:var(--red); margin:0.15rem 0;" id="bmiPreviewVal">0.0</div>
+                <div style="font-size:0.8rem; font-weight:700;" id="bmiPreviewStatus">Healthy Weight</div>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem;">
+                <div><label class="field-lbl">Goal Weight (kg)</label><input type="number" id="inpGoalWeight" class="field-inp" placeholder="73.5"></div>
+                <div><label class="field-lbl">Target Achieve Date</label><input type="date" id="inpTargetDate" class="field-inp"></div>
+            </div>
+            <button type="button" id="btnSaveSetup" class="btn-primary">Build My Plan &rarr;</button>
+        </div>
+    </div>
+
     <header class="app-header">
         <div class="header-inner">
             <button type="button" id="btnOpenCoach" class="btn-coach"><span style="color:var(--red); font-size:1rem;">✦</span> AI Coach</button>
@@ -1150,43 +1153,11 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
         </div>
     </section>
 
-
-    <section id="pageHub" class="page">
-      <div class="hub-wrap">
-        <div class="sec-header"><h2>PSH Diet Hub</h2><span class="sec-link">Your tools</span></div>
-        <div class="hub-tabs" id="hubTabs">
-          <button class="active" data-hub="recipes">Recipes</button><button data-hub="kitchen">My Kitchen</button><button data-hub="planner">Meal Planner</button><button data-hub="insights">Insights</button><button data-hub="settings">Profile & Settings</button>
-        </div>
-        <div id="hub-recipes" class="hub-section active">
-          <div class="hub-card"><h3>Recipe Hub</h3><p class="hub-muted">Find balanced meal ideas, save recipes, and submit your own recipe idea for review. Nutrition estimates are approximate.</p>
-            <input id="recipeSearch" class="hub-input" placeholder="Search recipes or ingredients"><div class="hub-top-actions"><button class="hub-action primary" id="btnGenerateRecipe">Generate recipe idea</button><button class="hub-action" id="btnNewRecipe">Submit a recipe</button></div><div id="recipeResults"></div>
-          </div>
-          <div class="hub-card"><h3>Saved recipes</h3><div id="savedRecipes"></div></div>
-          <div class="hub-card" id="recipeSubmitBox" style="display:none"><h3>Submit recipe for review</h3><input id="submitRecipeName" class="hub-input" placeholder="Recipe name"><textarea id="submitRecipeText" class="hub-textarea" placeholder="Ingredients and preparation steps"></textarea><button id="btnSubmitRecipe" class="hub-action primary">Save submission</button><p class="hub-muted">Submissions are saved on this device as drafts; public moderation and cross-device publishing are not connected yet.</p></div>
-        </div>
-        <div id="hub-kitchen" class="hub-section">
-          <div class="hub-card"><h3>My Kitchen / Pantry</h3><p class="hub-muted">Track ingredients you have available.</p><input id="pantryName" class="hub-input" placeholder="Ingredient (e.g. oats)"><div class="hub-grid"><input id="pantryQty" class="hub-input" placeholder="Quantity"><input id="pantryExpiry" type="date" class="hub-input"></div><button id="btnAddPantry" class="hub-action primary">Add ingredient</button><div id="pantryList"></div></div>
-        </div>
-        <div id="hub-planner" class="hub-section">
-          <div class="hub-card"><h3>Meal Planner</h3><p class="hub-muted">Plan regular meals without calorie targets or restrictive rules.</p><input id="planDate" type="date" class="hub-input"><div class="hub-grid"><select id="planMeal" class="hub-input"><option>Breakfast</option><option>Lunch</option><option>Snack</option><option>Dinner</option></select><input id="planFood" class="hub-input" placeholder="Meal idea"></div><button id="btnAddPlan" class="hub-action primary">Add to plan</button><div id="mealPlanList"></div><button id="btnGrocery" class="hub-action">Build grocery list from pantry gaps</button><div id="groceryList"></div></div>
-        </div>
-        <div id="hub-insights" class="hub-section">
-          <div class="hub-card"><h3>Food log insights</h3><p class="hub-muted">A simple summary of your logged activity. These are records, not health or body-composition scores.</p><div class="hub-grid"><div><div class="hub-muted">Days with logs</div><div class="hub-stat" id="insightDays">0</div></div><div><div class="hub-muted">Meals logged</div><div class="hub-stat" id="insightMeals">0</div></div><div><div class="hub-muted">Recipes saved</div><div class="hub-stat" id="insightSaved">0</div></div></div><div id="achievementList"></div></div>
-        </div>
-        <div id="hub-settings" class="hub-section">
-          <div class="hub-card"><h3>Profile</h3><label class="hub-muted">Display name</label><input id="settingsName" class="hub-input" placeholder="Your name"><button id="btnSaveProfile" class="hub-action primary">Save profile</button></div>
-          <div class="hub-card"><h3>Optional account</h3><p class="hub-muted">Guest tracking stays on this device. Accounts are optional and require the server database to be available.</p><div id="accountStatus" class="hub-muted">Checking account status…</div><input id="accountUsername" class="hub-input" placeholder="Username (3–24 letters, numbers, underscores)"><input id="accountDisplay" class="hub-input" placeholder="Display name"><input id="accountPassword" type="password" class="hub-input" placeholder="Password (12–128 characters)"><div class="hub-top-actions"><button id="btnRegister" class="hub-action primary">Create account</button><button id="btnLogin" class="hub-action">Log in</button><button id="btnLogout" class="hub-action">Log out</button></div><p id="accountMessage" class="hub-muted" aria-live="polite"></p></div>
-          <div class="hub-card"><h3>Privacy & data</h3><div class="hub-top-actions"><button id="btnExportData" class="hub-action">Export my data</button><button id="btnNotifications" class="hub-action">Enable reminders</button><button id="btnDeleteData" class="hub-action hub-danger">Delete local data</button><button id="btnDeleteAccount" class="hub-action hub-danger">Delete account</button></div><p class="hub-muted">Export downloads a JSON copy. Delete removes this browser's PSH Diet profile, food history, custom foods, pantry, plans and saved recipes. It does not delete a server account.</p><a href="/privacy" style="color:#fca5a5">Privacy information</a></div>
-        </div>
-      </div>
-    </section>
-    <div id="pshCameraLayer"><div class="cam-panel"><h3 style="margin:.2rem 0 .8rem">Live Food Scanner</h3><video id="pshCameraVideo" autoplay playsinline></video><canvas id="pshCameraCanvas" hidden></canvas><div class="hub-top-actions"><button id="btnCaptureFood" class="hub-action primary">Capture & analyse</button><button id="btnCloseCamera" class="hub-action">Close camera</button></div><p id="cameraStatus" class="hub-muted">Camera access stays active only while this scanner is open.</p><div id="cameraResult" class="hub-muted"></div></div></div>
-
     <nav class="bottom-bar">
         <a href="javascript:void(0)" class="tab-link active" id="navTracker"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg><span>Tracker</span></a>
-        <a href="javascript:void(0)" class="tab-link" id="navFasting"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg><span>Planner</span></a>
+        <a href="javascript:void(0)" class="tab-link" id="navFasting"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg><span>Fasting</span></a>
         <div class="scan-fab" id="fabCamera"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg></div>
-        <a href="javascript:void(0)" class="tab-link" id="navRecipes"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8h1a4 4 0 0 1 0 8h-1"></path><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"></path></svg><span>Hub</span></a>
+        <a href="javascript:void(0)" class="tab-link" id="navRecipes"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8h1a4 4 0 0 1 0 8h-1"></path><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"></path></svg><span>Recipes</span></a>
         <a href="javascript:void(0)" class="tab-link" id="navProgress"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="M8 14s1.5 2 4 2 4-2 4-2"></path></svg><span>Progress</span></a>
     </nav>
 
@@ -1469,10 +1440,30 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             }
 
             document.getElementById('btnSaveSetup').addEventListener('click', function() {
-                var name = document.getElementById('inpName').value.trim() || 'Guest';
-                var tDate = new Date(); tDate.setDate(tDate.getDate() + 1);
-                profile = {name:name, goalMode:'balanced', height:0, weight:0, goalWeight:0, targetDate:tDate.getFullYear()+'-'+String(tDate.getMonth()+1).padStart(2,'0')+'-'+String(tDate.getDate()).padStart(2,'0'), bmi:0, goalCal:2000, protGoal:0, carbGoal:0, fatGoal:0};
-                persist(); document.getElementById('setupScreen').style.display='none'; renderWeekBar(); renderDashboard(); toast('Profile saved.');
+                var name = document.getElementById('inpName').value.trim() || 'Athlete';
+                var h = Number(document.getElementById('inpHeight').value);
+                var w = Number(document.getElementById('inpWeight').value);
+                var gw = Number(document.getElementById('inpGoalWeight').value);
+                var tDate = document.getElementById('inpTargetDate').value;
+                if (!h || !w || !gw || !tDate) {
+                    toast('Please fill all fields including target date');
+                    return;
+                }
+                var bmi = Number((w / ((h / 100) * (h / 100))).toFixed(1));
+                var cal = Math.round(w * 32) + (goalMode === 'bulk' ? 450 : goalMode === 'cut' ? -450 : 0);
+                var prot = Math.round(gw * 2.0);
+                var fat = Math.round((cal * 0.25) / 9);
+                var carb = Math.max(50, Math.round((cal - prot * 4 - fat * 9) / 4));
+                profile = {
+                    name: name, goalMode: goalMode, height: h, weight: w, goalWeight: gw,
+                    targetDate: tDate, bmi: bmi, goalCal: Math.max(1200, cal),
+                    protGoal: prot, carbGoal: carb, fatGoal: fat
+                };
+                persist();
+                document.getElementById('setupScreen').style.display = 'none';
+                renderWeekBar();
+                renderDashboard();
+                toast('Welcome ' + name + '! Plan ready.');
             });
 
             function renderCalendar() {
@@ -1644,10 +1635,10 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 window.scrollTo(0, 0);
             }
             document.getElementById('navTracker').addEventListener('click', function() { showPage('pageTracker', 'navTracker'); });
-            document.getElementById('navProgress').addEventListener('click', function() { showPage('pageHub', 'navProgress'); activateHub('insights'); });
-            document.getElementById('navRecipes').addEventListener('click', function() { showPage('pageHub', 'navRecipes'); activateHub('recipes'); });
-            document.getElementById('navFasting').addEventListener('click', function() { showPage('pageHub', 'navFasting'); activateHub('planner'); });
-            // Live camera handler is attached by the PSH feature module after the main app script.
+            document.getElementById('navProgress').addEventListener('click', function() { showPage('pageHistory', 'navProgress'); });
+            document.getElementById('navRecipes').addEventListener('click', function() { openFoodSheet('forYou'); });
+            document.getElementById('navFasting').addEventListener('click', openWorkoutSheet);
+            document.getElementById('fabCamera').addEventListener('click', triggerCameraPicker);
             ['btnModeBadge', 'btnEditGoal', 'btnUpdateWeight', 'btnWeightMore'].forEach(function(id) {
                 document.getElementById(id).addEventListener('click', function() { openSetup(profile); });
             });
@@ -1666,7 +1657,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             document.querySelectorAll('.tab-opt').forEach(function(t) {
                 t.addEventListener('click', function() { renderSheetTab(t.dataset.tab); });
             });
-            document.getElementById('qaScan').addEventListener('click', function() { closeFoodSheet(); document.getElementById('fabCamera').click(); });
+            document.getElementById('qaScan').addEventListener('click', function() { closeFoodSheet(); triggerCameraPicker(); });
             document.getElementById('qaGallery').addEventListener('click', function() { closeFoodSheet(); triggerGalleryPicker(); });
             document.getElementById('qaManual').addEventListener('click', function() { renderSheetTab('manual'); });
             document.getElementById('qaSay').addEventListener('click', function() { renderSheetTab('sayFood'); });
@@ -2127,52 +2118,6 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             }
         })();
     </script>
-
-<script>
-(function(){
- const $=id=>document.getElementById(id); const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
- const write=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
- let pantry=read('pshdiet_pantry',[]), plans=read('pshdiet_plans',{}), saved=read('pshdiet_saved_recipes',[]), submissions=read('pshdiet_recipe_submissions',[]);
- document.querySelectorAll('#pageTracker .sec-header').forEach(h=>{const label=(h.querySelector('h2')?.textContent||'').trim();if(label==='Weight'||label==='Budget'||label==='Burned'){h.style.display='none';if(h.nextElementSibling)h.nextElementSibling.style.display='none';}});
- function msg(t){const el=$('accountMessage'); if(el)el.textContent=t; const toast=$('toast');if(toast){toast.textContent=t;toast.classList.add('visible');setTimeout(()=>toast.classList.remove('visible'),2400)}}
- window.activateHub=function(key){document.querySelectorAll('.hub-section').forEach(x=>x.classList.remove('active'));const el=$('hub-'+key);if(el)el.classList.add('active');document.querySelectorAll('#hubTabs button').forEach(b=>b.classList.toggle('active',b.dataset.hub===key));if(key==='kitchen')renderPantry();if(key==='planner')renderPlans();if(key==='insights')renderInsights();if(key==='settings'){const p=read('pshdiet_profile',{});$('settingsName').value=p.name||'';checkAccount();}};
- $('hubTabs').addEventListener('click',e=>{const b=e.target.closest('[data-hub]');if(b)activateHub(b.dataset.hub)});
- function renderPantry(){ $('pantryList').innerHTML=pantry.length?pantry.map((x,i)=>`<div class="hub-item"><span>${esc(x.name)} <small class="hub-muted">${esc(x.qty||'')}</small></span><span><small class="hub-pill">${x.expiry?'Exp '+esc(x.expiry):'In pantry'}</small> <button class="hub-action" data-del-pantry="${i}">×</button></span></div>`).join(''):'<p class="hub-muted">Your pantry is empty.</p>'; }
- function renderPlans(){const d=$('planDate').value||new Date().toISOString().slice(0,10);$('planDate').value=d;const rows=plans[d]||[];$('mealPlanList').innerHTML=rows.length?rows.map((x,i)=>`<div class="hub-item"><span><b>${esc(x.meal)}</b> · ${esc(x.food)}</span><button class="hub-action" data-del-plan="${i}">×</button></div>`).join(''):'<p class="hub-muted">No meals planned for this date.</p>';}
- let communityRecipes=[];async function loadCommunityRecipes(){try{const r=await fetch('/api/recipes');const d=await r.json();communityRecipes=d.recipes||[];renderRecipes();}catch(e){communityRecipes=[];}} function renderRecipes(){const q=($('recipeSearch').value||'').toLowerCase();const base=[{name:'Dal, rice & seasonal vegetables',desc:'A familiar balanced meal with pulses, grains and vegetables.'},{name:'Paneer and vegetable wrap',desc:'Paneer, vegetables and curd in a roti wrap.'},{name:'Oats, milk and banana bowl',desc:'A simple breakfast with oats, milk and fruit.'},{name:'Chana chaat',desc:'Chickpeas with cucumber, tomato, lemon and spices.'}];const all=base.concat(communityRecipes.map(x=>({name:x.title,desc:x.content})),saved);$('recipeResults').innerHTML=all.filter(x=>(x.name+' '+(x.desc||'')).toLowerCase().includes(q)).map((x,i)=>`<div class="hub-item"><div><b>${esc(x.name)}</b><div class="hub-muted">${esc(x.desc||'Saved recipe')}</div></div><button class="hub-action" data-save-recipe="${i}">Save</button></div>`).join('')||'<p class="hub-muted">No matching recipes.</p>'; $('savedRecipes').innerHTML=saved.length?saved.map((x,i)=>`<div class="hub-item"><span>${esc(x.name)}</span><button class="hub-action" data-remove-recipe="${i}">Remove</button></div>`).join(''):'<p class="hub-muted">No saved recipes yet.</p>'; }
- function renderInsights(){const hist=read('pshdiet_history',{});let days=0,meals=0;Object.values(hist).forEach(d=>{if(d&&Array.isArray(d.meals)&&d.meals.length){days++;meals+=d.meals.length}});$('insightDays').textContent=days;$('insightMeals').textContent=meals;$('insightSaved').textContent=saved.length;const achievements=[['First entry',meals>=1,'Log your first meal'],['Consistent logger',days>=7,'Log meals on seven different days'],['Recipe collector',saved.length>=3,'Save three recipes'],['Kitchen organiser',pantry.length>=5,'Add five pantry ingredients']];$('achievementList').innerHTML='<h3 style="margin-top:1rem">Achievements</h3>'+achievements.map(a=>`<div class="hub-item"><span>${a[1]?'✓':'○'} ${a[0]}<div class="hub-muted">${a[2]}</div></span><span class="hub-pill">${a[1]?'Unlocked':'In progress'}</span></div>`).join('');}
- function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
- $('btnAddPantry').addEventListener('click',()=>{const name=$('pantryName').value.trim();if(!name)return msg('Enter an ingredient first.');pantry.push({name,qty:$('pantryQty').value.trim(),expiry:$('pantryExpiry').value});write('pshdiet_pantry',pantry);$('pantryName').value='';$('pantryQty').value='';renderPantry();msg('Ingredient added.');});
- $('pantryList').addEventListener('click',e=>{const b=e.target.closest('[data-del-pantry]');if(b){pantry.splice(+b.dataset.delPantry,1);write('pshdiet_pantry',pantry);renderPantry();}});
- $('btnAddPlan').addEventListener('click',()=>{const d=$('planDate').value,food=$('planFood').value.trim();if(!food)return msg('Enter a meal idea.');(plans[d]||(plans[d]=[])).push({meal:$('planMeal').value,food});write('pshdiet_plans',plans);$('planFood').value='';renderPlans();});
- $('mealPlanList').addEventListener('click',e=>{const b=e.target.closest('[data-del-plan]');if(b){const d=$('planDate').value;plans[d].splice(+b.dataset.delPlan,1);write('pshdiet_plans',plans);renderPlans();}});$('planDate').addEventListener('change',renderPlans);
- $('btnGrocery').addEventListener('click',()=>{const planned=Object.values(plans).flat().map(x=>x.food.toLowerCase());const have=pantry.map(x=>x.name.toLowerCase());const missing=[...new Set(planned.filter(x=>!have.some(h=>x.includes(h)||h.includes(x))))];$('groceryList').innerHTML='<h3>Suggested shopping notes</h3>'+(missing.length?missing.map(x=>`<div class="hub-item">${esc(x)}</div>`).join(''):'<p class="hub-muted">No obvious gaps from meal names and pantry entries.</p>');});
- $('recipeSearch').addEventListener('input',renderRecipes);$('btnNewRecipe').addEventListener('click',()=>$('recipeSubmitBox').style.display='block');
- $('btnSubmitRecipe').addEventListener('click',()=>{const name=$('submitRecipeName').value.trim(),text=$('submitRecipeText').value.trim();if(!name||!text)return msg('Add a recipe name and details.');(async()=>{try{const ar=await fetch('/api/auth/status');const ad=await ar.json();if(ad.authenticated){const rr=await fetch('/api/recipes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:name,content:text})});const rd=await rr.json();if(!rr.ok)throw new Error(rd.error||'Submission failed');msg('Recipe submitted for moderation.');}else{submissions.push({name,text,status:'Local draft',created:new Date().toISOString()});write('pshdiet_recipe_submissions',submissions);msg('Saved as a local draft. Sign in to submit for community review.');}$('submitRecipeName').value='';$('submitRecipeText').value='';$('recipeSubmitBox').style.display='none';}catch(err){msg(err.message||'Could not submit recipe.');}})();});
- $('recipeResults').addEventListener('click',e=>{const b=e.target.closest('[data-save-recipe]');if(!b)return;const q=($('recipeSearch').value||'').toLowerCase();const base=[{name:'Dal, rice & seasonal vegetables',desc:'A familiar balanced meal with pulses, grains and vegetables.'},{name:'Paneer and vegetable wrap',desc:'Paneer, vegetables and curd in a roti wrap.'},{name:'Oats, milk and banana bowl',desc:'A simple breakfast with oats, milk and fruit.'},{name:'Chana chaat',desc:'Chickpeas with cucumber, tomato, lemon and spices.'}];const x=base.concat(saved).filter(x=>(x.name+' '+(x.desc||'')).toLowerCase().includes(q))[+b.dataset.saveRecipe];if(x&&!saved.some(y=>y.name===x.name)){saved.push(x);write('pshdiet_saved_recipes',saved);renderRecipes();msg('Recipe saved.');}});
- $('savedRecipes').addEventListener('click',e=>{const b=e.target.closest('[data-remove-recipe]');if(b){saved.splice(+b.dataset.removeRecipe,1);write('pshdiet_saved_recipes',saved);renderRecipes();}});
- $('btnGenerateRecipe').addEventListener('click',async()=>{const q=$('recipeSearch').value.trim()||'simple balanced Indian meal';$('recipeResults').innerHTML='<p class="hub-muted">Creating a recipe idea…</p>';try{const r=await fetch('/coach_chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:'Suggest one practical, balanced recipe for: '+q+'. Give a short name, ingredients and simple steps. Avoid restrictive diet advice.',profile:{},todayMeals:[]})});const d=await r.json();$('recipeResults').innerHTML='<div class="hub-card"><b>AI recipe idea</b><p class="hub-muted" style="white-space:pre-wrap">'+esc(d.reply||d.error||'Unavailable')+'</p><button id="btnSaveAiRecipe" class="hub-action">Save this idea</button></div>';const btn=$('btnSaveAiRecipe');if(btn)btn.onclick=()=>{saved.push({name:q,desc:d.reply||''});write('pshdiet_saved_recipes',saved);renderRecipes();msg('Recipe idea saved.');};}catch(e){$('recipeResults').textContent='Could not generate a recipe. Try again later.';}});
- $('btnSaveProfile').addEventListener('click',()=>{const p=read('pshdiet_profile',{});p.name=$('settingsName').value.trim()||'Guest';write('pshdiet_profile',p);msg('Profile saved.');});
- async function checkAccount(){try{const r=await fetch('/api/auth/status');const d=await r.json();$('accountStatus').textContent=d.authenticated?'Signed in as @'+d.user.username:'Guest mode · this device only';}catch(e){$('accountStatus').textContent='Account status unavailable. Guest mode remains available.';}}
- async function accountAction(path){const body={username:$('accountUsername').value.trim(),password:$('accountPassword').value};if(path.endsWith('register'))body.display_name=$('accountDisplay').value.trim()||body.username;try{const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();msg(d.error|| (d.authenticated||d.created?'Account action successful.':'Request complete.'));checkAccount();}catch(e){msg('Account service unavailable. Guest mode remains available.');}}
- $('btnRegister').addEventListener('click',()=>accountAction('/api/auth/register'));$('btnLogin').addEventListener('click',()=>accountAction('/api/auth/login'));$('btnLogout').addEventListener('click',async()=>{try{await fetch('/api/auth/logout',{method:'POST'});msg('Logged out.');checkAccount();}catch(e){msg('Could not log out right now.');}});
- $('btnExportData').addEventListener('click',()=>{const keys=['pshdiet_profile','pshdiet_history','pshdiet_custom_foods','pshdiet_pantry','pshdiet_plans','pshdiet_saved_recipes','pshdiet_recipe_submissions'];const data={exportedAt:new Date().toISOString()};keys.forEach(k=>data[k]=read(k,null));const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.href=url;a.download='psh-diet-export.json';a.click();URL.revokeObjectURL(url);});
- $('btnDeleteData').addEventListener('click',()=>{if(!confirm('Delete all PSH Diet data stored in this browser? Export first if needed.'))return;['pshdiet_profile','pshdiet_history','pshdiet_custom_foods','pshdiet_pantry','pshdiet_plans','pshdiet_saved_recipes','pshdiet_recipe_submissions'].forEach(k=>localStorage.removeItem(k));msg('Local data deleted. Reloading…');setTimeout(()=>location.reload(),700);});
- $('btnDeleteAccount').addEventListener('click',async()=>{if(!confirm('Permanently delete your PSH Diet account and submitted recipes? This cannot be undone.'))return;try{const r=await fetch('/api/auth/account',{method:'DELETE'});const d=await r.json();msg(d.error||'Account deleted.');checkAccount();}catch(e){msg('Account deletion is unavailable.');}});
- $('btnNotifications').addEventListener('click',async()=>{if(!('Notification'in window)){msg('This browser does not support notifications.');return;}const p=await Notification.requestPermission();msg(p==='granted'?'Notifications enabled. Reminder scheduling is not configured yet.':'Notification permission not granted.');});
- // Live camera: stop tracks on close, compress before sending to the existing food-analysis endpoint.
- let stream=null;async function openCamera(){if(!navigator.mediaDevices?.getUserMedia){msg('Live camera is unavailable; use the photo button instead.');document.getElementById('camInput').click();return;}try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});$('pshCameraVideo').srcObject=stream;$('pshCameraLayer').style.display='flex';$('cameraStatus').textContent='Camera ready. Capture a clear food photo.';}catch(e){msg('Camera permission unavailable. You can use gallery upload.');document.getElementById('camInput').click();}}
- function closeCamera(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}$('pshCameraVideo').srcObject=null;$('pshCameraLayer').style.display='none';}
- $('fabCamera').removeEventListener('click',window.__pshOldCameraHandler||(()=>{}));$('fabCamera').addEventListener('click',openCamera);$('btnCloseCamera').addEventListener('click',closeCamera);
- $('btnCaptureFood').addEventListener('click',async()=>{const v=$('pshCameraVideo'),c=$('pshCameraCanvas');if(!v.videoWidth)return msg('Wait for the camera preview.');const scale=Math.min(1,1280/v.videoWidth);c.width=Math.round(v.videoWidth*scale);c.height=Math.round(v.videoHeight*scale);c.getContext('2d').drawImage(v,0,0,c.width,c.height);const data=c.toDataURL('image/jpeg',.78);$('cameraStatus').textContent='Analysing food…';$('btnCaptureFood').disabled=true;try{const r=await fetch('/scan_food',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:data})});const d=await r.json();$('cameraResult').innerHTML=d.items?d.items.map(x=>`<div class="hub-item"><b>${esc(x.name)}</b><span class="hub-muted">Food identified · review before logging</span></div>`).join(''):'<p>'+esc(d.error||'Could not identify food.')+'</p>';$('cameraStatus').textContent='Review the estimate, then add the food using the manual tracker if needed.';}catch(e){$('cameraStatus').textContent='Scanner request failed. Try again or use manual entry.';}finally{$('btnCaptureFood').disabled=false;}});
- // Coach voice input/output controls.
- const originalOpenCoach=$('btnOpenCoach').onclick;
- $('btnOpenCoach').addEventListener('click',()=>setTimeout(()=>{const row=$('coachInp')?.parentElement;if(!row||$('btnVoiceCoach'))return;const mic=document.createElement('button');mic.id='btnVoiceCoach';mic.type='button';mic.textContent='🎙';mic.title='Speak your question';mic.style.cssText='height:44px;border-radius:14px;border:1px solid #444;background:#202027;color:white;padding:0 .8rem';row.insertBefore(mic,$('btnSendCoach'));mic.onclick=()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){msg('Speech recognition is not supported in this browser.');return;}const rec=new SR();rec.lang='en-IN';rec.onresult=e=>{$('coachInp').value=e.results[0][0].transcript;};rec.start();};const speaker=document.createElement('button');speaker.id='btnVoiceOutput';speaker.type='button';speaker.textContent='🔈';speaker.title='Toggle spoken AI replies';speaker.dataset.enabled='false';speaker.style.cssText=mic.style.cssText;row.insertBefore(speaker,$('btnSendCoach'));speaker.onclick=()=>{speaker.dataset.enabled=speaker.dataset.enabled==='true'?'false':'true';speaker.textContent=speaker.dataset.enabled==='true'?'🔊':'🔈';msg(speaker.dataset.enabled==='true'?'Voice replies enabled.':'Voice replies disabled.');};const stream=$('chatStream');if(stream&&!stream.dataset.voiceObserver){const observer=new MutationObserver(()=>{const enabled=$('btnVoiceOutput')?.dataset.enabled==='true';const last=stream.querySelector('.msg-ai:last-child');if(enabled&&last&&last.textContent.trim()&&last.textContent!=='Thinking...'&&'speechSynthesis'in window){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(last.textContent);u.lang='en-IN';speechSynthesis.speak(u);}});observer.observe(stream,{childList:true,subtree:true});stream.dataset.voiceObserver='1';}},50));
- document.addEventListener('click',e=>{const t=e.target;if(t&&t.id==='btnSendCoach'){setTimeout(()=>{const last=document.querySelector('#chatStream .msg-ai:last-child');if(last&&'speechSynthesis'in window){const utter=new SpeechSynthesisUtterance(last.textContent);utter.lang='en-IN';speechSynthesis.cancel();speechSynthesis.speak(utter);}},900);}});
- $('planDate').value=new Date().toISOString().slice(0,10);renderRecipes();loadCommunityRecipes();renderPantry();renderPlans();renderInsights();checkAccount();
-})();
-</script>
-
     <div style="max-width:520px;margin:1.5rem auto;padding:0 1rem 1rem;text-align:center;font-size:.78rem;color:#a1a1aa;"><a href="/privacy" style="color:#fca5a5;text-decoration:underline;">Privacy & Data Information</a></div>
 </body>
 </html>'''
@@ -2275,92 +2220,6 @@ def auth_login():
     session.permanent = True
     return jsonify({'authenticated': True, 'user': user.public_dict()})
 
-@app.route('/api/auth/account', methods=['DELETE'])
-def delete_account():
-    if not app.secret_key or not _database_url or not session.get('user_id'):
-        return jsonify({'error': 'You must be signed in to delete an account.'}), 401
-    conn = None
-    try:
-        conn = db_connect()
-        db_execute(conn, 'DELETE FROM users WHERE id=%s', (session['user_id'],))
-        conn.commit()
-        session.clear()
-        return jsonify({'deleted': True})
-    except Exception:
-        if conn is not None:
-            conn.rollback()
-        app.logger.exception('Account deletion failed')
-        return jsonify({'error': 'Account deletion is temporarily unavailable.'}), 503
-    finally:
-        if conn is not None:
-            conn.close()
-
-@app.route('/api/recipes', methods=['GET', 'POST'])
-def recipes_api():
-    if request.method == 'GET':
-        if not _database_url:
-            return jsonify({'recipes': [], 'mode': 'guest'})
-        conn = None
-        try:
-            conn = db_connect()
-            rows = db_execute(conn, "SELECT id, title, content, created_at FROM recipe_submissions WHERE status='published' ORDER BY created_at DESC LIMIT 100").fetchall()
-            return jsonify({'recipes': [{'id':r[0], 'title':r[1], 'content':r[2], 'created_at':str(r[3])} for r in rows]})
-        except Exception:
-            app.logger.exception('Published recipe retrieval failed')
-            return jsonify({'error':'Recipe hub is temporarily unavailable.'}), 503
-        finally:
-            if conn is not None: conn.close()
-    user_id = session.get('user_id')
-    if not user_id or not _database_url:
-        return jsonify({'error':'Sign in to submit a community recipe. Guest drafts can be saved on this device.'}), 401
-    data = request.get_json(silent=True)
-    if not isinstance(data, dict): return jsonify({'error':'Invalid recipe submission.'}), 400
-    title = str(data.get('title','')).strip()
-    content = str(data.get('content','')).strip()
-    if not title or len(title)>100 or not content or len(content)>5000:
-        return jsonify({'error':'Recipe title is required (max 100 characters) and details must be 1–5,000 characters.'}), 400
-    conn=None
-    try:
-        conn=db_connect()
-        cur=db_execute(conn,"INSERT INTO recipe_submissions (user_id,title,content,status) VALUES (%s,%s,%s,'pending')",(user_id,title,content))
-        conn.commit()
-        return jsonify({'submitted':True,'status':'pending','message':'Your recipe was submitted for moderation.'}),201
-    except Exception:
-        if conn is not None: conn.rollback()
-        app.logger.exception('Recipe submission failed')
-        return jsonify({'error':'Recipe submission is temporarily unavailable.'}),503
-    finally:
-        if conn is not None: conn.close()
-
-@app.route('/api/admin/recipes', methods=['GET', 'POST'])
-def moderate_recipes():
-    if not session.get('user_id') or not _database_url:
-        return jsonify({'error':'Moderator sign-in required.'}),401
-    moderator_names={x.strip().lower() for x in os.environ.get('RECIPE_MODERATOR_USERNAMES','').split(',') if x.strip()}
-    conn=None
-    try:
-        conn=db_connect()
-        row=db_execute(conn,'SELECT username FROM users WHERE id=%s',(session['user_id'],)).fetchone()
-        if not row or row[0].lower() not in moderator_names:
-            return jsonify({'error':'Moderator access is not enabled for this account.'}),403
-        if request.method=='GET':
-            rows=db_execute(conn,"SELECT id,title,content,created_at FROM recipe_submissions WHERE status='pending' ORDER BY created_at ASC LIMIT 100").fetchall()
-            return jsonify({'pending':[{'id':r[0],'title':r[1],'content':r[2],'created_at':str(r[3])} for r in rows]})
-        data=request.get_json(silent=True)
-        if not isinstance(data,dict) or not isinstance(data.get('id'),int) or data.get('action') not in {'publish','reject'}:
-            return jsonify({'error':'Provide a recipe id and publish/reject action.'}),400
-        status='published' if data['action']=='publish' else 'rejected'
-        cur=db_execute(conn,"UPDATE recipe_submissions SET status=%s WHERE id=%s AND status='pending'",(status,data['id']))
-        conn.commit()
-        if getattr(cur,'rowcount',0)!=1: return jsonify({'error':'Pending recipe not found.'}),404
-        return jsonify({'updated':True,'status':status})
-    except Exception:
-        if conn is not None: conn.rollback()
-        app.logger.exception('Recipe moderation failed')
-        return jsonify({'error':'Moderation is temporarily unavailable.'}),503
-    finally:
-        if conn is not None: conn.close()
-
 @app.route('/api/auth/logout', methods=['POST'])
 def auth_logout():
     if not app.secret_key:
@@ -2397,7 +2256,7 @@ def service_worker():
 
 @app.route('/privacy')
 def privacy_policy():
-    html = """<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='theme-color' content='#09090b'><title>PSH Diet Privacy</title><style>body{margin:0;background:#09090b;color:#fafafa;font:16px/1.6 system-ui,sans-serif}main{max-width:760px;margin:36px auto;padding:24px}h1,h2{line-height:1.2}h2{margin-top:28px;color:#fca5a5}a{color:#fca5a5}p,li{color:#d4d4d8}</style></head><body><main><h1>PSH Diet — Privacy & Data Information</h1><p><strong>Last updated: 10 December 2026</strong></p><p>PSH Diet is a nutrition tracking web app. This page explains what information the app handles and where it is stored.</p><h2>Information stored on your device</h2><p>Your profile, food log, custom foods, pantry, meal plans, saved recipes and history are stored in your browser's local storage on the device you use. They are not automatically synced to a PSH Diet account or across devices. Anyone with access to your unlocked device or browser profile may be able to view this information.</p><h2>Information sent for AI features</h2><p>When you use AI food text analysis, AI Coach or food-photo analysis, the relevant text, profile/meal context, or selected food image is sent to the PSH Diet server. The server sends the required prompt or image to the Google Gemini API to generate a response. Do not submit information you do not want processed by these services. The Gemini API provider's terms and privacy documentation also apply to that processing.</p><h2>Photos</h2><p>Food photos submitted for analysis are processed in memory by the server and are not intentionally saved as user photo files by PSH Diet. Avoid including faces, addresses, documents or other unrelated personal information in food photos.</p><h2>Service and security data</h2><p>The hosting provider may process technical information such as IP address, request time and error logs to operate and protect the service. Personal tracking remains available in guest mode. Optional username/password accounts are available only when server-side database configuration is working. Signed-in recipe submissions are stored on the server as pending moderation; publication requires an authorized moderator configured by the service owner. Guest recipe drafts remain on this device. Use a unique password and do not reuse passwords from other services.</p><h2>Your choices and deletion</h2><ul><li>You can clear PSH Diet's locally stored information by clearing this site's data/storage in your browser settings.</li><li>Clearing browser data may permanently erase your locally stored food history and profile. Export or otherwise save anything you need first, Use the Export my data control in Profile & Settings before clearing storage.</li><li>You can avoid sending information to AI services by not using the AI features.</li></ul><h2>Children and sensitive information</h2><p>Do not use PSH Diet to submit highly sensitive personal information. If you are under the age required by the applicable service terms, use the service only with the permission and involvement of a parent or guardian where required.</p><h2>Changes and contact</h2><p>This notice may be updated as the app changes. For questions about this app, contact the developer through <a href='https://www.instagram.com/prksh.fitness/'>@prksh.fitness</a>.</p><p><a href='/'>Return to PSH Diet</a></p></main></body></html>"""
+    html = """<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='theme-color' content='#09090b'><title>PSH Diet Privacy</title><style>body{margin:0;background:#09090b;color:#fafafa;font:16px/1.6 system-ui,sans-serif}main{max-width:760px;margin:36px auto;padding:24px}h1,h2{line-height:1.2}h2{margin-top:28px;color:#fca5a5}a{color:#fca5a5}p,li{color:#d4d4d8}</style></head><body><main><h1>PSH Diet — Privacy & Data Information</h1><p><strong>Last updated: 10 December 2026</strong></p><p>PSH Diet is a nutrition tracking web app. This page explains what information the app handles and where it is stored.</p><h2>Information stored on your device</h2><p>Your profile, food log, custom foods and history are stored in your browser's local storage on the device you use. They are not automatically synced to a PSH Diet account or across devices. Anyone with access to your unlocked device or browser profile may be able to view this information.</p><h2>Information sent for AI features</h2><p>When you use AI food text analysis, AI Coach or food-photo analysis, the relevant text, profile/meal context, or selected food image is sent to the PSH Diet server. The server sends the required prompt or image to the Google Gemini API to generate a response. Do not submit information you do not want processed by these services. The Gemini API provider's terms and privacy documentation also apply to that processing.</p><h2>Photos</h2><p>Food photos submitted for analysis are processed in memory by the server and are not intentionally saved as user photo files by PSH Diet. Avoid including faces, addresses, documents or other unrelated personal information in food photos.</p><h2>Service and security data</h2><p>The hosting provider may process technical information such as IP address, request time and error logs to operate and protect the service. Personal tracking remains available in guest mode. Optional username/password accounts are intended for community publishing and require server-side database configuration. Use a unique password and do not reuse passwords from other services.</p><h2>Your choices and deletion</h2><ul><li>You can clear PSH Diet's locally stored information by clearing this site's data/storage in your browser settings.</li><li>Clearing browser data may permanently erase your locally stored food history and profile. Export or otherwise save anything you need first, if an export feature is available.</li><li>You can avoid sending information to AI services by not using the AI features.</li></ul><h2>Children and sensitive information</h2><p>Do not use PSH Diet to submit highly sensitive personal information. If you are under the age required by the applicable service terms, use the service only with the permission and involvement of a parent or guardian where required.</p><h2>Changes and contact</h2><p>This notice may be updated as the app changes. For questions about this app, contact the developer through <a href='https://www.instagram.com/prksh.fitness/'>@prksh.fitness</a>.</p><p><a href='/'>Return to PSH Diet</a></p></main></body></html>"""
     return make_response(html, 200, {'Content-Type': 'text/html; charset=utf-8'})
 
 @app.route('/scan_food', methods=['POST'])
