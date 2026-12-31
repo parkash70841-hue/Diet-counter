@@ -976,9 +976,518 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
         #coachInp { min-width:0; background:#111114 !important; border:1px solid #34343b !important; border-radius:16px !important; padding:0.85rem 1rem !important; }
         #btnSendCoach { width:44px; min-width:44px; height:44px; padding:0 !important; border-radius:15px !important; font-size:0 !important; }
         #btnSendCoach:after { content:'↑'; font-size:1.35rem; }
+
+        /* =========================================================
+           PSH DIET — FIRST-VISIT WELCOME EXPERIENCE (SCOPED)
+           ========================================================= */
+        body.psh-welcome-open {
+            overflow: hidden;
+            overscroll-behavior: none;
+        }
+        #pshWelcomeOverlay {
+            position: fixed;
+            inset: 0;
+            z-index: 900;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: #09090b;
+            color: #fafafa;
+            overflow-y: auto;
+            overflow-x: hidden;
+            -webkit-overflow-scrolling: touch;
+            padding: max(1rem, env(safe-area-inset-top)) 1.1rem max(1.25rem, env(safe-area-inset-bottom));
+            opacity: 1;
+            transform: scale(1);
+            transform-origin: center center;
+            transition: opacity 0.38s cubic-bezier(0.22, 1, 0.36, 1), transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+            will-change: opacity, transform;
+        }
+        #pshWelcomeOverlay.psh-welcome-hidden {
+            display: none !important;
+        }
+        #pshWelcomeOverlay.psh-welcome-leaving {
+            opacity: 0;
+            transform: scale(0.965);
+            pointer-events: none;
+        }
+
+        /* Ambient background effects */
+        .psh-welcome-bg {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            overflow: hidden;
+            z-index: 0;
+        }
+        .psh-welcome-glow-top {
+            position: absolute;
+            top: -18%;
+            left: 50%;
+            transform: translateX(-50%);
+            width: min(680px, 140vw);
+            height: 460px;
+            background: radial-gradient(ellipse at center, rgba(239, 68, 68, 0.24) 0%, rgba(185, 28, 28, 0.08) 42%, transparent 72%);
+            filter: blur(28px);
+        }
+        .psh-welcome-glow-bottom {
+            position: absolute;
+            bottom: -22%;
+            right: -12%;
+            width: min(460px, 95vw);
+            height: 360px;
+            background: radial-gradient(circle at center, rgba(220, 38, 38, 0.14) 0%, transparent 70%);
+            filter: blur(36px);
+        }
+        .psh-welcome-grid-bg {
+            position: absolute;
+            inset: 0;
+            background-image:
+                linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+            background-size: 36px 36px;
+            mask-image: radial-gradient(ellipse 80% 70% at 50% 35%, #000 35%, transparent 100%);
+            -webkit-mask-image: radial-gradient(ellipse 80% 70% at 50% 35%, #000 35%, transparent 100%);
+        }
+
+        /* Main centered shell */
+        .psh-welcome-shell {
+            position: relative;
+            z-index: 1;
+            width: 100%;
+            max-width: 480px;
+            min-height: min(100%, 700px);
+            margin: auto;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            gap: 1.25rem;
+            padding: 0.25rem 0;
+        }
+
+        /* Top bar */
+        .psh-welcome-topbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.75rem;
+            animation: pshWelcomeFadeUp 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .psh-welcome-brand {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.65rem;
+            text-decoration: none;
+            color: #fafafa;
+        }
+        .psh-welcome-logo-mark {
+            width: 40px;
+            height: 40px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, #ef4444 0%, #b91c1c 100%);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 8px 24px rgba(239, 68, 68, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+            flex-shrink: 0;
+        }
+        .psh-welcome-brand-text {
+            display: flex;
+            flex-direction: column;
+            line-height: 1.1;
+        }
+        .psh-welcome-brand-name {
+            font-size: 1.05rem;
+            font-weight: 900;
+            letter-spacing: -0.02em;
+            color: #fafafa;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+        }
+        .psh-welcome-brand-name span {
+            color: #ef4444;
+        }
+        .psh-welcome-brand-sub {
+            font-size: 0.64rem;
+            font-weight: 700;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            color: #a1a1aa;
+            margin-top: 2px;
+        }
+        .psh-welcome-skip-btn {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            color: #d4d4d8;
+            font-size: 0.8rem;
+            font-weight: 700;
+            padding: 0.44rem 0.9rem;
+            border-radius: 999px;
+            cursor: pointer;
+            transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.15s ease;
+        }
+        .psh-welcome-skip-btn:hover {
+            background: rgba(255, 255, 255, 0.1);
+            border-color: rgba(255, 255, 255, 0.22);
+            color: #fff;
+        }
+        .psh-welcome-skip-btn:active {
+            transform: scale(0.96);
+        }
+
+        /* Hero section */
+        .psh-welcome-hero {
+            text-align: center;
+            padding: 0.35rem 0.2rem 0.1rem;
+            animation: pshWelcomeFadeUp 0.62s 0.06s cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .psh-welcome-eyebrow {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.45rem;
+            padding: 0.34rem 0.82rem;
+            border-radius: 999px;
+            background: rgba(239, 68, 68, 0.12);
+            border: 1px solid rgba(239, 68, 68, 0.32);
+            color: #fca5a5;
+            font-size: 0.69rem;
+            font-weight: 800;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            margin-bottom: 1rem;
+        }
+        .psh-welcome-eyebrow-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: #ef4444;
+            box-shadow: 0 0 10px rgba(239, 68, 68, 0.9);
+            animation: pshWelcomePulse 2s ease-in-out infinite;
+        }
+        .psh-welcome-title {
+            font-size: clamp(1.9rem, 7.2vw, 2.55rem);
+            font-weight: 900;
+            line-height: 1.07;
+            letter-spacing: -0.035em;
+            color: #fafafa;
+            margin-bottom: 0.85rem;
+        }
+        .psh-welcome-title-accent {
+            background: linear-gradient(135deg, #ffffff 0%, #fca5a5 38%, #ef4444 100%);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+        }
+        .psh-welcome-desc {
+            max-width: 390px;
+            margin: 0 auto;
+            font-size: 0.94rem;
+            line-height: 1.55;
+            color: #a1a1aa;
+            font-weight: 500;
+        }
+        .psh-welcome-desc strong {
+            color: #e4e4e7;
+            font-weight: 700;
+        }
+
+        /* Features 2x2 grid */
+        .psh-welcome-features {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.7rem;
+            margin-top: 0.15rem;
+        }
+        .psh-welcome-feat {
+            position: relative;
+            background: linear-gradient(180deg, rgba(24, 24, 29, 0.92) 0%, rgba(17, 17, 21, 0.92) 100%);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 18px;
+            padding: 0.95rem 0.9rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.55rem;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+            transition: border-color 0.22s ease, transform 0.22s ease, background 0.22s ease;
+            animation: pshWelcomeFadeUp 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .psh-welcome-feat:nth-child(1) { animation-delay: 0.12s; }
+        .psh-welcome-feat:nth-child(2) { animation-delay: 0.18s; }
+        .psh-welcome-feat:nth-child(3) { animation-delay: 0.24s; }
+        .psh-welcome-feat:nth-child(4) { animation-delay: 0.30s; }
+        .psh-welcome-feat:hover {
+            border-color: rgba(239, 68, 68, 0.38);
+            transform: translateY(-2px);
+        }
+        .psh-welcome-feat-icon {
+            width: 38px;
+            height: 38px;
+            border-radius: 11px;
+            background: rgba(239, 68, 68, 0.13);
+            border: 1px solid rgba(239, 68, 68, 0.26);
+            color: #f87171;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .psh-welcome-feat-title {
+            font-size: 0.88rem;
+            font-weight: 800;
+            letter-spacing: -0.01em;
+            color: #fafafa;
+            line-height: 1.2;
+        }
+        .psh-welcome-feat-desc {
+            font-size: 0.76rem;
+            line-height: 1.42;
+            color: #a1a1aa;
+            font-weight: 500;
+        }
+
+        /* CTA section */
+        .psh-welcome-cta-wrap {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 0.7rem;
+            padding-top: 0.2rem;
+            animation: pshWelcomeFadeUp 0.62s 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .psh-welcome-cta-btn {
+            width: 100%;
+            min-height: 54px;
+            padding: 0.95rem 1.4rem;
+            border: none;
+            border-radius: 16px;
+            background: linear-gradient(135deg, #ef4444 0%, #dc2626 55%, #b91c1c 100%);
+            color: #ffffff;
+            font-size: 1rem;
+            font-weight: 800;
+            letter-spacing: -0.01em;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.55rem;
+            box-shadow: 0 12px 32px rgba(239, 68, 68, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+            transition: transform 0.16s ease, box-shadow 0.2s ease, filter 0.2s ease;
+        }
+        .psh-welcome-cta-btn:hover {
+            filter: brightness(1.06);
+            box-shadow: 0 16px 38px rgba(239, 68, 68, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+        }
+        .psh-welcome-cta-btn:active {
+            transform: scale(0.98);
+        }
+        .psh-welcome-cta-arrow {
+            display: inline-flex;
+            transition: transform 0.2s ease;
+        }
+        .psh-welcome-cta-btn:hover .psh-welcome-cta-arrow {
+            transform: translateX(3px);
+        }
+        .psh-welcome-foot {
+            font-size: 0.71rem;
+            color: #71717a;
+            text-align: center;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.45rem;
+            margin-top: 0.1rem;
+        }
+        .psh-welcome-foot strong {
+            color: #a1a1aa;
+            font-weight: 700;
+        }
+
+        @keyframes pshWelcomeFadeUp {
+            from {
+                opacity: 0;
+                transform: translateY(14px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        @keyframes pshWelcomePulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.45; transform: scale(0.85); }
+        }
+
+        @media (min-width: 720px) {
+            #pshWelcomeOverlay {
+                padding: 2rem;
+            }
+            .psh-welcome-shell {
+                max-width: 560px;
+                min-height: auto;
+                background: rgba(14, 14, 18, 0.72);
+                backdrop-filter: blur(18px);
+                -webkit-backdrop-filter: blur(18px);
+                border: 1px solid rgba(255, 255, 255, 0.08);
+                border-radius: 28px;
+                padding: 1.75rem 1.85rem 1.65rem;
+                gap: 1.55rem;
+                box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+            }
+            .psh-welcome-features {
+                gap: 0.85rem;
+            }
+            .psh-welcome-feat {
+                padding: 1.05rem 1rem;
+            }
+        }
+        @media (max-width: 350px) {
+            .psh-welcome-features {
+                grid-template-columns: 1fr;
+            }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            #pshWelcomeOverlay,
+            .psh-welcome-topbar,
+            .psh-welcome-hero,
+            .psh-welcome-feat,
+            .psh-welcome-cta-wrap,
+            .psh-welcome-eyebrow-dot {
+                animation: none !important;
+                transition: none !important;
+            }
+        }
     </style>
 </head>
 <body>
+
+    <div id="pshWelcomeOverlay" role="dialog" aria-modal="true" aria-labelledby="pshWelcomeHeading">
+        <div class="psh-welcome-bg" aria-hidden="true">
+            <div class="psh-welcome-glow-top"></div>
+            <div class="psh-welcome-glow-bottom"></div>
+            <div class="psh-welcome-grid-bg"></div>
+        </div>
+        <div class="psh-welcome-shell">
+            <div class="psh-welcome-topbar">
+                <div class="psh-welcome-brand">
+                    <div class="psh-welcome-logo-mark" aria-hidden="true">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 2c.5 3.8 4 5.6 4 10a4 4 0 1 1-8 0c0-1.6.7-3.1 1.6-4.2.2 1.2.9 2.1 1.9 2.5-.3-2.6.1-5.6.5-8.3Z"></path>
+                            <path d="M8.5 19.5h7"></path>
+                        </svg>
+                    </div>
+                    <div class="psh-welcome-brand-text">
+                        <div class="psh-welcome-brand-name">PSH <span>Diet</span></div>
+                        <div class="psh-welcome-brand-sub">AI Nutrition Tracker</div>
+                    </div>
+                </div>
+                <button type="button" id="pshWelcomeSkipBtn" class="psh-welcome-skip-btn" aria-label="Skip welcome screen">Skip</button>
+            </div>
+
+            <div class="psh-welcome-hero">
+                <div class="psh-welcome-eyebrow">
+                    <span class="psh-welcome-eyebrow-dot" aria-hidden="true"></span>
+                    Built for Gym &amp; Performance
+                </div>
+                <h1 id="pshWelcomeHeading" class="psh-welcome-title">
+                    Eat Smarter.<br>
+                    Track Better.<br>
+                    <span class="psh-welcome-title-accent">Build Stronger.</span>
+                </h1>
+                <p class="psh-welcome-desc">
+                    Your daily nutrition command center to effortlessly track <strong>calories</strong>, <strong>protein</strong>, <strong>carbohydrates</strong>, and <strong>fats</strong>—so every meal moves you closer to your goal.
+                </p>
+            </div>
+
+            <div class="psh-welcome-features" aria-label="Key features">
+                <div class="psh-welcome-feat">
+                    <div class="psh-welcome-feat-icon" aria-hidden="true">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M4 7V5a1 1 0 0 1 1-1h2"></path>
+                            <path d="M17 4h2a1 1 0 0 1 1 1v2"></path>
+                            <path d="M20 17v2a1 1 0 0 1-1 1h-2"></path>
+                            <path d="M7 20H5a1 1 0 0 1-1-1v-2"></path>
+                            <circle cx="12" cy="12" r="3"></circle>
+                            <path d="M7 12h2"></path>
+                            <path d="M15 12h2"></path>
+                        </svg>
+                    </div>
+                    <div class="psh-welcome-feat-title">AI Food Scanner</div>
+                    <div class="psh-welcome-feat-desc">Scan meals and estimate nutritional values.</div>
+                </div>
+
+                <div class="psh-welcome-feat">
+                    <div class="psh-welcome-feat-icon" aria-hidden="true">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 2a10 10 0 1 0 10 10"></path>
+                            <path d="M12 6v6l4 2"></path>
+                            <path d="M18 2v4h4"></path>
+                        </svg>
+                    </div>
+                    <div class="psh-welcome-feat-title">Smart Nutrition Tracking</div>
+                    <div class="psh-welcome-feat-desc">Monitor daily calories and macros.</div>
+                </div>
+
+                <div class="psh-welcome-feat">
+                    <div class="psh-welcome-feat-icon" aria-hidden="true">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8L12 3z"></path>
+                            <path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"></path>
+                        </svg>
+                    </div>
+                    <div class="psh-welcome-feat-title">AI Coach</div>
+                    <div class="psh-welcome-feat-desc">Get useful nutrition guidance.</div>
+                </div>
+
+                <div class="psh-welcome-feat">
+                    <div class="psh-welcome-feat-icon" aria-hidden="true">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="3" y="4" width="18" height="17" rx="3"></rect>
+                            <path d="M8 2v4"></path>
+                            <path d="M16 2v4"></path>
+                            <path d="M3 10h18"></path>
+                            <path d="M8 14h3"></path>
+                            <path d="M13 14h3"></path>
+                            <path d="M8 17h5"></path>
+                        </svg>
+                    </div>
+                    <div class="psh-welcome-feat-title">Food History</div>
+                    <div class="psh-welcome-feat-desc">Review previously tracked meals.</div>
+                </div>
+            </div>
+
+            <div class="psh-welcome-cta-wrap">
+                <button type="button" id="pshWelcomeStartBtn" class="psh-welcome-cta-btn">
+                    <span>Get Started</span>
+                    <span class="psh-welcome-cta-arrow" aria-hidden="true">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="5" y1="12" x2="19" y2="12"></line>
+                            <polyline points="12 5 19 12 12 19"></polyline>
+                        </svg>
+                    </span>
+                </button>
+                <div class="psh-welcome-foot">
+                    <span>Built by <strong>prksh.fitness</strong></span>
+                </div>
+            </div>
+        </div>
+    </div>
+    <script>
+        // Prevent any first-frame flash for returning visitors while keeping first-visit instant.
+        (function() {
+            var ov = document.getElementById('pshWelcomeOverlay');
+            if (!ov) return;
+            var seen = false;
+            try { seen = window.localStorage.getItem('pshdiet_welcome_completed') === 'true'; } catch (e) {}
+            if (seen) {
+                ov.classList.add('psh-welcome-hidden');
+                ov.setAttribute('aria-hidden', 'true');
+            } else {
+                document.body.classList.add('psh-welcome-open');
+            }
+        })();
+    </script>
 
     <div id="toast">Saved!</div>
     <input type="file" id="camInput" accept="image/*" capture="environment">
@@ -2119,6 +2628,46 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
         })();
     </script>
     <div style="max-width:520px;margin:1.5rem auto;padding:0 1rem 1rem;text-align:center;font-size:.78rem;color:#a1a1aa;"><a href="/privacy" style="color:#fca5a5;text-decoration:underline;">Privacy & Data Information</a></div>
+    <script>
+        (function() {
+            var STORAGE_KEY = 'pshdiet_welcome_completed';
+            var overlay = document.getElementById('pshWelcomeOverlay');
+            if (!overlay) return;
+            var startBtn = document.getElementById('pshWelcomeStartBtn');
+            var skipBtn = document.getElementById('pshWelcomeSkipBtn');
+            var closing = false;
+
+            function markCompleted() {
+                try { window.localStorage.setItem(STORAGE_KEY, 'true'); } catch (e) {}
+            }
+
+            function finishClose() {
+                overlay.classList.add('psh-welcome-hidden');
+                overlay.setAttribute('aria-hidden', 'true');
+                document.body.classList.remove('psh-welcome-open');
+            }
+
+            function dismissWelcome() {
+                if (closing) return;
+                closing = true;
+                markCompleted();
+                overlay.classList.add('psh-welcome-leaving');
+                var done = false;
+                var onEnd = function(ev) {
+                    if (done) return;
+                    if (ev && ev.target !== overlay) return;
+                    done = true;
+                    overlay.removeEventListener('transitionend', onEnd);
+                    finishClose();
+                };
+                overlay.addEventListener('transitionend', onEnd);
+                window.setTimeout(onEnd, 420);
+            }
+
+            if (startBtn) startBtn.addEventListener('click', dismissWelcome);
+            if (skipBtn) skipBtn.addEventListener('click', dismissWelcome);
+        })();
+    </script>
 </body>
 </html>'''
 
