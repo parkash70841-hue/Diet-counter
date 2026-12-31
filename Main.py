@@ -2296,6 +2296,36 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             border-color: rgba(239, 68, 68, 0.42);
         }
         .footer-credit a:active { transform: scale(0.97); }
+
+        /* COMPACT HEADER INSTALL BUTTON */
+        .psh-install-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.32rem;
+            padding: 0.42rem 0.72rem;
+            border-radius: 999px;
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.2) 0%, rgba(185, 28, 28, 0.1) 100%);
+            border: 1px solid rgba(239, 68, 68, 0.42);
+            color: #fafafa;
+            font-size: 0.73rem;
+            font-weight: 800;
+            text-decoration: none;
+            cursor: pointer;
+            white-space: nowrap;
+            box-shadow: 0 4px 14px rgba(239, 68, 68, 0.16);
+            transition: transform 0.15s ease, border-color 0.2s ease, background 0.2s ease;
+        }
+        .psh-install-pill:hover {
+            border-color: rgba(239, 68, 68, 0.72);
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.3) 0%, rgba(185, 28, 28, 0.18) 100%);
+        }
+        .psh-install-pill:active { transform: scale(0.95); }
+        .psh-install-pill.psh-install-hidden { display: none !important; }
+        @media (max-width: 370px) {
+            .psh-install-pill { padding: 0.4rem 0.56rem; font-size: 0.7rem; }
+            .btn-coach { padding: 0.44rem 0.78rem; font-size: 0.78rem; }
+            .pill-badge { padding: 0.4rem 0.62rem; font-size: 0.72rem; }
+        }
     </style>
 </head>
 <body>
@@ -2582,6 +2612,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             <div class="header-badges">
                 <div class="pill-badge" id="btnModeBadge" style="color:var(--red);">👑 <span id="lblMode">BULK</span></div>
                 <div class="pill-badge">🔥 <span id="lblStreak">1</span></div>
+                <button type="button" id="btnInstallApk" class="psh-install-pill" title="Install PSH Diet Android App" aria-label="Install PSH Diet App"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg><span>Install</span></button>
             </div>
         </div>
         <div id="slowNetBar">⚠️ Slow internet connection detected — AI scans may take a few extra seconds.</div>
@@ -3704,6 +3735,24 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
 
             if (startBtn) startBtn.addEventListener('click', dismissWelcome);
             if (skipBtn) skipBtn.addEventListener('click', dismissWelcome);
+        })();
+    </script>
+    <script>
+        (function() {
+            var PSH_APK_URL = 'https://github.com/parkash70841-hue/Diet-counter/releases/latest/download/PSH-Diet.apk';
+            var btn = document.getElementById('btnInstallApk');
+            if (!btn) return;
+
+            var isStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+            var isAndroidWebView = /;\s*wv\)/i.test(navigator.userAgent || '');
+            if (isStandalone || isAndroidWebView) {
+                btn.classList.add('psh-install-hidden');
+                return;
+            }
+
+            btn.addEventListener('click', function() {
+                window.open(PSH_APK_URL, '_blank', 'noopener');
+            });
         })();
     </script>
 </body>
