@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.PSHDiet" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/psh_bg</item>
+        <item name="android:statusBarColor">@color/psh_bg</item>
+        <item name="android:navigationBarColor">@color/psh_bg</item>
+        <item name="colorPrimary">@color/psh_red</item>
+        <item name="colorOnPrimary">@color/psh_text</item>
+    </style>
+</resources>
