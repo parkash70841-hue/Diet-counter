@@ -4,9 +4,9 @@ on:
   push:
     branches: [ main ]
     paths:
-      - 'android-app/**'
+      - 'Android-app/**'
       - 'version.json'
-      - '.github/workflows/build-android-apk.yml'
+      - '.github/workflows/main.yml'
   workflow_dispatch:
 
 permissions:
@@ -39,7 +39,7 @@ jobs:
             echo "::error::Missing ANDROID_KEYSTORE_BASE64 secret. Follow SETUP_ANDROID_APK.md to add your signing key."
             exit 1
           fi
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android-app/app/release-keystore.jks
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > Android-app/app/release-keystore.jks
 
       - name: Read version metadata
         id: ver
@@ -50,7 +50,7 @@ jobs:
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
 
       - name: Build signed release APK
-        working-directory: android-app
+        working-directory: Android-app
         env:
           KEYSTORE_FILE: release-keystore.jks
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -64,7 +64,7 @@ jobs:
 
       - name: Copy & rename signed APK
         run: |
-          cp android-app/app/build/outputs/apk/release/app-release.apk PSH-Diet.apk
+          cp Android-app/app/build/outputs/apk/release/app-release.apk PSH-Diet.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
