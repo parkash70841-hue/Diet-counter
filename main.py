@@ -2326,6 +2326,211 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             .btn-coach { padding: 0.44rem 0.78rem; font-size: 0.78rem; }
             .pill-badge { padding: 0.4rem 0.62rem; font-size: 0.72rem; }
         }
+
+        /* =========================================================
+           PSH DIET — 5-STAR RATING & FEEDBACK SYSTEM (SCOPED)
+           ========================================================= */
+        .footer-credit {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 0.55rem;
+        }
+        .psh-rate-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.38rem;
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.16) 0%, rgba(20, 20, 26, 0.92) 100%);
+            border: 1px solid rgba(239, 68, 68, 0.36);
+            color: #fafafa;
+            padding: 0.48rem 0.95rem;
+            border-radius: 999px;
+            font-size: 0.8rem;
+            font-weight: 700;
+            cursor: pointer;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+            transition: border-color 0.18s ease, transform 0.14s ease, background 0.18s ease;
+        }
+        .psh-rate-pill:hover {
+            border-color: rgba(239, 68, 68, 0.65);
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.24) 0%, rgba(24, 24, 30, 0.95) 100%);
+        }
+        .psh-rate-pill:active { transform: scale(0.96); }
+        .psh-rate-star-ic { color: #fbbf24; font-size: 0.9rem; line-height: 1; }
+
+        .psh-fb-card {
+            margin-top: 1.15rem;
+            background:
+                radial-gradient(circle at 100% 0%, rgba(239, 68, 68, 0.16) 0%, transparent 55%),
+                linear-gradient(180deg, rgba(22, 22, 28, 0.96) 0%, rgba(14, 14, 18, 0.98) 100%);
+            border: 1px solid rgba(239, 68, 68, 0.28);
+            border-radius: 22px;
+            padding: 1.2rem 1.15rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.9rem;
+            box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+        }
+        .psh-fb-card-title {
+            font-size: 0.96rem;
+            font-weight: 850;
+            color: #fafafa;
+            letter-spacing: -0.015em;
+        }
+        .psh-fb-card-sub {
+            font-size: 0.76rem;
+            color: #a1a1aa;
+            margin-top: 0.2rem;
+            line-height: 1.4;
+        }
+        .psh-fb-card-btn {
+            background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+            border: none;
+            color: #fff;
+            font-size: 0.78rem;
+            font-weight: 800;
+            padding: 0.62rem 1rem;
+            border-radius: 13px;
+            cursor: pointer;
+            white-space: nowrap;
+            flex-shrink: 0;
+            box-shadow: 0 8px 20px rgba(239, 68, 68, 0.34);
+            transition: transform 0.14s ease, filter 0.18s ease;
+        }
+        .psh-fb-card-btn:active { transform: scale(0.95); }
+
+        #pshFeedbackOverlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 260;
+            background: rgba(0, 0, 0, 0.74);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            align-items: flex-end;
+            justify-content: center;
+        }
+        #pshFeedbackOverlay.psh-fb-open { display: flex; }
+        .psh-fb-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 0.65rem;
+        }
+        .psh-fb-title {
+            font-size: 1.12rem;
+            font-weight: 900;
+            letter-spacing: -0.02em;
+            color: #fafafa;
+        }
+        .psh-fb-close {
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: #d4d4d8;
+            width: 34px;
+            height: 34px;
+            border-radius: 50%;
+            font-size: 1.35rem;
+            line-height: 1;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .psh-fb-sub {
+            font-size: 0.82rem;
+            color: #a1a1aa;
+            margin-bottom: 1.1rem;
+            line-height: 1.45;
+        }
+        .psh-stars-row {
+            display: flex;
+            justify-content: center;
+            gap: 0.55rem;
+            margin-bottom: 0.5rem;
+        }
+        .psh-star-btn {
+            width: 48px;
+            height: 48px;
+            border-radius: 15px;
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            color: #52525b;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease, background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+        }
+        .psh-star-btn:active { transform: scale(0.92); }
+        .psh-star-btn.active {
+            background: rgba(251, 191, 36, 0.14);
+            border-color: rgba(251, 191, 36, 0.5);
+            color: #fbbf24;
+            box-shadow: 0 8px 20px rgba(251, 191, 36, 0.18);
+            transform: translateY(-2px);
+        }
+        .psh-star-btn.active svg { fill: #fbbf24; }
+        .psh-rating-label {
+            text-align: center;
+            font-size: 0.8rem;
+            font-weight: 800;
+            color: #fca5a5;
+            min-height: 1.25rem;
+            margin-bottom: 1rem;
+        }
+        .psh-fb-tags {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.45rem;
+            margin-bottom: 0.95rem;
+        }
+        .psh-fb-tag {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: #d4d4d8;
+            font-size: 0.74rem;
+            font-weight: 700;
+            padding: 0.42rem 0.78rem;
+            border-radius: 999px;
+            cursor: pointer;
+            transition: border-color 0.18s ease, background 0.18s ease, color 0.18s ease;
+        }
+        .psh-fb-tag.selected {
+            background: rgba(239, 68, 68, 0.18);
+            border-color: rgba(239, 68, 68, 0.55);
+            color: #fff;
+        }
+        .psh-fb-textarea {
+            width: 100%;
+            min-height: 92px;
+            resize: vertical;
+            background: rgba(9, 9, 12, 0.92);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 14px;
+            color: #fafafa;
+            font-size: 0.88rem;
+            line-height: 1.45;
+            padding: 0.82rem 0.9rem;
+            margin-bottom: 0.95rem;
+            outline: none;
+            transition: border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+        .psh-fb-textarea::placeholder { color: #63636e; }
+        .psh-fb-textarea:focus {
+            border-color: #ef4444;
+            box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.15);
+        }
+        .psh-fb-status {
+            text-align: center;
+            font-size: 0.78rem;
+            font-weight: 700;
+            min-height: 1.1rem;
+            margin-top: 0.65rem;
+            color: #fca5a5;
+        }
     </style>
 </head>
 <body>
@@ -2719,6 +2924,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                     </span>
                     <span>Built by prksh.fitness</span>
                 </a>
+                <button type="button" id="btnFooterRate" class="psh-rate-pill"><span class="psh-rate-star-ic" aria-hidden="true">★</span><span>Rate App</span></button>
             </div>
         </div>
     </main>
@@ -2728,6 +2934,13 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             <div class="sec-header" style="margin-top:0.2rem;"><h2>Progress & History</h2><span class="sec-link" id="btnResetAll" style="color:var(--red);">Reset All</span></div>
             <p style="font-size:0.8rem; color:var(--muted); margin-bottom:1rem;">Everyday breakdown of your scanned and logged meals.</p>
             <div id="historyList"></div>
+            <div class="psh-fb-card">
+                <div>
+                    <div class="psh-fb-card-title">Enjoying PSH Diet?</div>
+                    <div class="psh-fb-card-sub">Rate your experience or suggest a feature for the gym.</div>
+                </div>
+                <button type="button" id="btnHistoryRate" class="psh-fb-card-btn">★ Rate App</button>
+            </div>
         </div>
     </section>
 
@@ -2762,6 +2975,36 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 <div class="qa-card" id="qaBarcode"><span>║▌║</span><span>Label</span></div>
             </div>
             <div id="sheetListArea"></div>
+        </div>
+    </div>
+
+
+    <div id="pshFeedbackOverlay" role="dialog" aria-modal="true" aria-labelledby="pshFbHeading">
+        <div class="sheet">
+            <div style="width:40px; height:4px; background:#3f3f46; border-radius:4px; margin:0 auto 1rem;"></div>
+            <div class="psh-fb-head">
+                <h3 id="pshFbHeading" class="psh-fb-title">Rate PSH Diet</h3>
+                <button type="button" id="btnCloseFeedback" class="psh-fb-close" aria-label="Close feedback">&times;</button>
+            </div>
+            <p class="psh-fb-sub">Your feedback goes straight to the PSH Diet team and helps us improve the app.</p>
+            <div class="psh-stars-row" id="pshStarsRow" role="radiogroup" aria-label="Star rating">
+                <button type="button" class="psh-star-btn" data-star="1" aria-label="1 star"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg></button>
+                <button type="button" class="psh-star-btn" data-star="2" aria-label="2 stars"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg></button>
+                <button type="button" class="psh-star-btn" data-star="3" aria-label="3 stars"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg></button>
+                <button type="button" class="psh-star-btn" data-star="4" aria-label="4 stars"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg></button>
+                <button type="button" class="psh-star-btn" data-star="5" aria-label="5 stars"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg></button>
+            </div>
+            <div id="pshRatingLabel" class="psh-rating-label">Tap a star to rate</div>
+            <div class="psh-fb-tags" id="pshFbTags">
+                <button type="button" class="psh-fb-tag" data-tag="AI Scanner">AI Scanner</button>
+                <button type="button" class="psh-fb-tag" data-tag="UI / Design">UI / Design</button>
+                <button type="button" class="psh-fb-tag" data-tag="AI Coach">AI Coach</button>
+                <button type="button" class="psh-fb-tag" data-tag="Macro Tracking">Macro Tracking</button>
+                <button type="button" class="psh-fb-tag" data-tag="Feature Request">Feature Request</button>
+            </div>
+            <textarea id="pshFbComment" class="psh-fb-textarea" maxlength="1000" placeholder="Optional: Tell us what you love or what we should improve..."></textarea>
+            <button type="button" id="btnSubmitFeedback" class="btn-primary">Submit Feedback</button>
+            <div id="pshFbStatus" class="psh-fb-status"></div>
         </div>
     </div>
 
@@ -3755,6 +3998,151 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             });
         })();
     </script>
+    <script>
+        (function() {
+            var overlay = document.getElementById('pshFeedbackOverlay');
+            if (!overlay) return;
+            var starsRow = document.getElementById('pshStarsRow');
+            var ratingLabel = document.getElementById('pshRatingLabel');
+            var tagsWrap = document.getElementById('pshFbTags');
+            var commentEl = document.getElementById('pshFbComment');
+            var submitBtn = document.getElementById('btnSubmitFeedback');
+            var statusEl = document.getElementById('pshFbStatus');
+            var closeBtn = document.getElementById('btnCloseFeedback');
+            var selectedStar = 0;
+            var selectedTags = [];
+            var LABELS = ['', 'Needs work', 'Fair', 'Good', 'Great!', 'Love it!'];
+
+            function showFeedbackToast(msg) {
+                var t = document.getElementById('toast');
+                if (!t) return;
+                t.innerText = msg;
+                t.classList.add('visible');
+                window.setTimeout(function() { t.classList.remove('visible'); }, 2500);
+            }
+
+            function renderStars() {
+                starsRow.querySelectorAll('.psh-star-btn').forEach(function(b) {
+                    b.classList.toggle('active', Number(b.dataset.star) <= selectedStar);
+                });
+                ratingLabel.innerText = selectedStar ? (selectedStar + ' / 5 — ' + LABELS[selectedStar]) : 'Tap a star to rate';
+            }
+
+            function openFeedback() {
+                statusEl.innerText = '';
+                submitBtn.disabled = false;
+                submitBtn.innerText = 'Submit Feedback';
+                overlay.classList.add('psh-fb-open');
+                renderStars();
+            }
+
+            function closeFeedback() {
+                overlay.classList.remove('psh-fb-open');
+            }
+
+            var btnFooter = document.getElementById('btnFooterRate');
+            var btnHistory = document.getElementById('btnHistoryRate');
+            if (btnFooter) btnFooter.addEventListener('click', openFeedback);
+            if (btnHistory) btnHistory.addEventListener('click', openFeedback);
+            if (closeBtn) closeBtn.addEventListener('click', closeFeedback);
+            overlay.addEventListener('click', function(e) {
+                if (e.target === overlay) closeFeedback();
+            });
+
+            starsRow.addEventListener('click', function(e) {
+                var b = e.target.closest('.psh-star-btn');
+                if (!b) return;
+                selectedStar = Number(b.dataset.star);
+                statusEl.innerText = '';
+                renderStars();
+            });
+
+            tagsWrap.addEventListener('click', function(e) {
+                var t = e.target.closest('.psh-fb-tag');
+                if (!t) return;
+                var val = t.dataset.tag;
+                var idx = selectedTags.indexOf(val);
+                if (idx >= 0) {
+                    selectedTags.splice(idx, 1);
+                    t.classList.remove('selected');
+                } else {
+                    selectedTags.push(val);
+                    t.classList.add('selected');
+                }
+            });
+
+            submitBtn.addEventListener('click', async function() {
+                if (!selectedStar) {
+                    statusEl.innerText = 'Please tap a star rating first.';
+                    return;
+                }
+                submitBtn.disabled = true;
+                submitBtn.innerText = 'Sending...';
+                statusEl.innerText = '';
+                var prof = null;
+                try { prof = JSON.parse(localStorage.getItem('pshdiet_profile') || 'null'); } catch (e) {}
+                var isApk = /;\s*wv\)/i.test(navigator.userAgent || '');
+                var isPwa = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+                var platform = isApk ? 'Android APK' : (isPwa ? 'Installed PWA' : 'Web Browser');
+                try {
+                    var res = await fetch('/api/feedback', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            rating: selectedStar,
+                            tags: selectedTags,
+                            comment: (commentEl.value || '').trim(),
+                            userName: (prof && prof.name) ? String(prof.name) : 'Guest',
+                            goalMode: (prof && prof.goalMode) ? String(prof.goalMode).toUpperCase() : '',
+                            platform: platform
+                        })
+                    });
+                    var data = await res.json();
+                    if (!res.ok || data.error) {
+                        statusEl.innerText = data.error || 'Could not send feedback. Please try again.';
+                        submitBtn.disabled = false;
+                        submitBtn.innerText = 'Submit Feedback';
+                        return;
+                    }
+                    try {
+                        localStorage.setItem('pshdiet_feedback_submitted', 'true');
+                        localStorage.setItem('pshdiet_feedback_prompted', 'true');
+                    } catch (e) {}
+                    selectedStar = 0;
+                    selectedTags = [];
+                    commentEl.value = '';
+                    tagsWrap.querySelectorAll('.psh-fb-tag').forEach(function(b) { b.classList.remove('selected'); });
+                    closeFeedback();
+                    showFeedbackToast('Thank you for your feedback!');
+                } catch (err) {
+                    statusEl.innerText = 'Network error. Please check your connection and try again.';
+                    submitBtn.disabled = false;
+                    submitBtn.innerText = 'Submit Feedback';
+                }
+            });
+
+            // Non-intrusive one-time prompt after user has logged 3+ total meals
+            window.setTimeout(function() {
+                try {
+                    if (localStorage.getItem('pshdiet_feedback_submitted') === 'true') return;
+                    if (localStorage.getItem('pshdiet_feedback_prompted') === 'true') return;
+                    var w = document.getElementById('pshWelcomeOverlay');
+                    var s = document.getElementById('setupScreen');
+                    if (w && !w.classList.contains('psh-welcome-hidden')) return;
+                    if (s && s.style.display === 'block') return;
+                    var hist = JSON.parse(localStorage.getItem('pshdiet_history') || '{}');
+                    var totalMeals = 0;
+                    Object.keys(hist).forEach(function(k) {
+                        if (hist[k] && Array.isArray(hist[k].meals)) totalMeals += hist[k].meals.length;
+                    });
+                    if (totalMeals >= 3) {
+                        localStorage.setItem('pshdiet_feedback_prompted', 'true');
+                        openFeedback();
+                    }
+                } catch (e) {}
+            }, 3500);
+        })();
+    </script>
 </body>
 </html>'''
 
@@ -4034,6 +4422,270 @@ def coach_chat():
     except Exception:
         app.logger.exception('AI coach request failed')
         return jsonify({'reply': 'The AI Coach is temporarily unavailable. Please try again later.'}), 502
+
+
+def _feedback_db_connect():
+    if _database_url:
+        conn = db_connect()
+    else:
+        db_path = os.environ.get('FEEDBACK_DB_PATH', 'psh_feedback.db').strip() or 'psh_feedback.db'
+        conn = sqlite3.connect(db_path)
+    if isinstance(conn, sqlite3.Connection):
+        db_execute(conn, '''CREATE TABLE IF NOT EXISTS feedback_entries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            created_at TEXT NOT NULL,
+            rating INTEGER NOT NULL,
+            tags TEXT NOT NULL DEFAULT '',
+            comment TEXT NOT NULL DEFAULT '',
+            user_name TEXT NOT NULL DEFAULT 'Guest',
+            goal_mode TEXT NOT NULL DEFAULT '',
+            platform TEXT NOT NULL DEFAULT 'Web'
+        )''')
+    else:
+        db_execute(conn, '''CREATE TABLE IF NOT EXISTS feedback_entries (
+            id BIGSERIAL PRIMARY KEY,
+            created_at VARCHAR(40) NOT NULL,
+            rating INTEGER NOT NULL,
+            tags VARCHAR(400) NOT NULL DEFAULT '',
+            comment TEXT NOT NULL DEFAULT '',
+            user_name VARCHAR(80) NOT NULL DEFAULT 'Guest',
+            goal_mode VARCHAR(30) NOT NULL DEFAULT '',
+            platform VARCHAR(40) NOT NULL DEFAULT 'Web'
+        )''')
+    conn.commit()
+    return conn
+
+def _csv_safe(val):
+    s = str(val if val is not None else '')
+    if s and s[0] in ('=', '+', '-', '@', '\t', '\r'):
+        return "'" + s
+    return s
+
+@app.route('/api/feedback', methods=['POST'])
+@rate_limit(5, 300)
+def submit_feedback():
+    from datetime import datetime, timezone
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Please send a valid JSON request.'}), 400
+
+    try:
+        rating = int(data.get('rating', 0))
+    except (TypeError, ValueError):
+        rating = 0
+    if rating < 1 or rating > 5:
+        return jsonify({'error': 'Please choose a rating between 1 and 5 stars.'}), 400
+
+    comment = str(data.get('comment', '') or '').strip()[:1000]
+    raw_tags = data.get('tags', [])
+    if not isinstance(raw_tags, list):
+        raw_tags = []
+    tags = ', '.join(str(t).strip()[:40] for t in raw_tags[:8] if str(t).strip())
+    user_name = str(data.get('userName', 'Guest') or 'Guest').strip()[:60]
+    goal_mode = str(data.get('goalMode', '') or '').strip()[:20]
+    platform = str(data.get('platform', 'Web') or 'Web').strip()[:30]
+    created_at = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
+
+    conn = None
+    try:
+        conn = _feedback_db_connect()
+        db_execute(
+            conn,
+            'INSERT INTO feedback_entries (created_at, rating, tags, comment, user_name, goal_mode, platform) VALUES (%s, %s, %s, %s, %s, %s, %s)',
+            (created_at, rating, tags, comment, user_name, goal_mode, platform),
+        )
+        conn.commit()
+    except Exception:
+        if conn is not None:
+            conn.rollback()
+        app.logger.exception('Saving feedback failed')
+        return jsonify({'error': 'Could not save feedback right now. Please try again.'}), 502
+    finally:
+        if conn is not None:
+            conn.close()
+
+    webhook_url = os.environ.get('FEEDBACK_SHEET_WEBHOOK_URL', '').strip()
+    if webhook_url.startswith('https://'):
+        import urllib.request
+        sheet_payload = {
+            'timestamp': created_at,
+            'rating': rating,
+            'tags': tags,
+            'comment': comment,
+            'userName': user_name,
+            'goalMode': goal_mode,
+            'platform': platform,
+        }
+        try:
+            req = urllib.request.Request(
+                webhook_url,
+                data=json.dumps(sheet_payload).encode('utf-8'),
+                headers={'Content-Type': 'application/json'},
+                method='POST',
+            )
+            with urllib.request.urlopen(req, timeout=8) as _resp:
+                pass
+        except Exception:
+            app.logger.exception('Google Sheet feedback sync failed (entry still saved locally)')
+
+    return jsonify({'saved': True})
+
+def _verify_admin_feedback_key(supplied):
+    import hmac
+    expected = os.environ.get('ADMIN_FEEDBACK_KEY', '').strip()
+    if not expected or not supplied:
+        return False
+    return hmac.compare_digest(str(supplied).strip(), expected)
+
+@app.route('/admin/feedback', methods=['GET', 'POST'])
+def admin_feedback():
+    import html as _html
+    expected = os.environ.get('ADMIN_FEEDBACK_KEY', '').strip()
+
+    base_css = (
+        "body{margin:0;background:#08080a;color:#fafafa;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:20px 14px 48px;}"
+        ".wrap{max-width:680px;margin:0 auto;}"
+        ".card{background:#141418;border:1px solid rgba(255,255,255,.09);border-radius:20px;padding:18px;margin-bottom:14px;}"
+        ".btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:linear-gradient(135deg,#ef4444,#b91c1c);color:#fff;border:none;border-radius:12px;padding:11px 16px;font-weight:800;font-size:14px;cursor:pointer;text-decoration:none;}"
+        ".inp{width:100%;box-sizing:border-box;background:#09090c;border:1px solid rgba(255,255,255,.12);color:#fff;border-radius:12px;padding:12px 14px;font-size:15px;margin:10px 0 14px;}"
+        ".muted{color:#a1a1aa;font-size:13px;}"
+        ".stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px;}"
+        ".stat{background:#141418;border:1px solid rgba(255,255,255,.08);border-radius:16px;padding:14px;text-align:center;}"
+        ".stat strong{display:block;font-size:22px;margin-top:4px;}"
+        ".stars{color:#fbbf24;font-weight:800;letter-spacing:1px;}"
+        ".pill{display:inline-block;background:rgba(239,68,68,.14);border:1px solid rgba(239,68,68,.3);color:#fca5a5;border-radius:999px;padding:3px 9px;font-size:11px;font-weight:700;margin-right:4px;margin-top:4px;}"
+    )
+
+    if not expected:
+        page = (
+            f"<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+            f"<title>PSH Diet Feedback Admin</title><style>{base_css}</style></head><body><div class='wrap'><div class='card'>"
+            "<h2>Setup Required</h2><p class='muted'>Add an environment variable named <strong>ADMIN_FEEDBACK_KEY</strong> in your Render dashboard (choose any secret password you want), save, and reload this page.</p>"
+            "<p style='margin-top:14px;'><a class='btn' href='/'>Back to PSH Diet</a></p></div></div></body></html>"
+        )
+        return make_response(page, 200, {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store'})
+
+    supplied_key = request.form.get('key', '') if request.method == 'POST' else ''
+    if not _verify_admin_feedback_key(supplied_key):
+        err_html = "<p style='color:#f87171;font-size:13px;font-weight:700;margin:0 0 8px;'>Incorrect admin password.</p>" if request.method == 'POST' else ''
+        page = (
+            f"<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+            f"<title>PSH Diet Feedback Admin</title><style>{base_css}</style></head><body><div class='wrap'><div class='card'>"
+            "<h2 style='margin:0 0 6px;'>PSH Diet — Reviews Admin</h2>"
+            "<p class='muted' style='margin:0 0 10px;'>Enter your Render <code>ADMIN_FEEDBACK_KEY</code> password to view ratings and export CSV.</p>"
+            f"{err_html}"
+            "<form method='POST' action='/admin/feedback'>"
+            "<input class='inp' type='password' name='key' placeholder='Admin password' required autofocus>"
+            "<button class='btn' type='submit' style='width:100%;'>Open Reviews Dashboard</button>"
+            "</form></div></div></body></html>"
+        )
+        return make_response(page, 200, {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store'})
+
+    rows = []
+    conn = None
+    try:
+        conn = _feedback_db_connect()
+        rows = db_execute(
+            conn,
+            'SELECT id, created_at, rating, tags, comment, user_name, goal_mode, platform FROM feedback_entries ORDER BY id DESC LIMIT 500'
+        ).fetchall()
+    except Exception:
+        app.logger.exception('Reading feedback entries failed')
+    finally:
+        if conn is not None:
+            conn.close()
+
+    total = len(rows)
+    avg = (sum(int(r[2]) for r in rows) / total) if total else 0.0
+    five_star = sum(1 for r in rows if int(r[2]) == 5)
+    safe_key = _html.escape(supplied_key, quote=True)
+
+    cards_html = ''
+    if not rows:
+        cards_html = "<div class='card'><p class='muted' style='margin:0;'>No ratings submitted yet. Tap ★ Rate App on PSH Diet to test it!</p></div>"
+    else:
+        for r in rows:
+            _, ts, rating, tags, comment, uname, gmode, plat = r
+            stars_str = '★' * int(rating) + '☆' * (5 - int(rating))
+            tag_pills = ''.join(
+                f"<span class='pill'>{_html.escape(t.strip())}</span>"
+                for t in str(tags or '').split(',') if t.strip()
+            )
+            comment_block = (
+                f"<p style='margin:10px 0 0;font-size:14px;line-height:1.5;color:#e4e4e7;white-space:pre-wrap;'>{_html.escape(str(comment))}</p>"
+                if str(comment or '').strip() else ''
+            )
+            meta_bits = [str(uname or 'Guest')]
+            if gmode:
+                meta_bits.append(str(gmode))
+            if plat:
+                meta_bits.append(str(plat))
+            meta_str = ' • '.join(_html.escape(x) for x in meta_bits)
+            tag_block = f"<div style='margin-top:6px;'>{tag_pills}</div>" if tag_pills else ''
+            cards_html += (
+                "<div class='card'>"
+                f"<div style='display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;'>"
+                f"<span class='stars'>{stars_str} ({int(rating)}/5)</span>"
+                f"<span class='muted'>{_html.escape(str(ts))}</span></div>"
+                f"<div class='muted' style='margin-top:4px;font-weight:700;color:#d4d4d8;'>{meta_str}</div>"
+                f"{tag_block}"
+                f"{comment_block}"
+                "</div>"
+            )
+
+    storage_note = 'PostgreSQL / configured database' if _database_url else 'Local SQLite (export CSV regularly or set DATABASE_URL for permanent storage)'
+    page = (
+        f"<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        f"<title>PSH Diet Feedback Admin</title><style>{base_css}</style></head><body><div class='wrap'>"
+        "<div style='display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;'>"
+        "<div><h2 style='margin:0;'>PSH Diet Reviews</h2><div class='muted'>" + _html.escape(storage_note) + "</div></div>"
+        "<form method='POST' action='/admin/feedback.csv' style='margin:0;'>"
+        f"<input type='hidden' name='key' value='{safe_key}'>"
+        "<button class='btn' type='submit'>⬇ Export CSV (Google Sheets)</button>"
+        "</form></div>"
+        "<div class='stats'>"
+        f"<div class='stat'><span class='muted'>Total</span><strong>{total}</strong></div>"
+        f"<div class='stat'><span class='muted'>Average</span><strong style='color:#fbbf24;'>{avg:.1f} ★</strong></div>"
+        f"<div class='stat'><span class='muted'>5-Star</span><strong style='color:#4ade80;'>{five_star}</strong></div>"
+        "</div>"
+        f"{cards_html}"
+        "</div></body></html>"
+    )
+    return make_response(page, 200, {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store'})
+
+@app.route('/admin/feedback.csv', methods=['POST'])
+def admin_feedback_csv():
+    import csv
+    from io import StringIO
+
+    if not _verify_admin_feedback_key(request.form.get('key', '')):
+        return jsonify({'error': 'Unauthorized'}), 401
+
+    rows = []
+    conn = None
+    try:
+        conn = _feedback_db_connect()
+        rows = db_execute(
+            conn,
+            'SELECT created_at, rating, tags, comment, user_name, goal_mode, platform FROM feedback_entries ORDER BY id DESC'
+        ).fetchall()
+    finally:
+        if conn is not None:
+            conn.close()
+
+    buf = StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(['Timestamp', 'Rating', 'Tags', 'Comment', 'User Name', 'Goal', 'Platform'])
+    for r in rows:
+        writer.writerow([_csv_safe(col) for col in r])
+
+    resp = make_response(buf.getvalue(), 200)
+    resp.headers['Content-Type'] = 'text/csv; charset=utf-8'
+    resp.headers['Content-Disposition'] = 'attachment; filename="psh-diet-reviews.csv"'
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp
+
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=5000)
