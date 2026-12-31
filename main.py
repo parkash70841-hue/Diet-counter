@@ -49,54 +49,61 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <meta name="theme-color" content="#070709">
+    <meta name="theme-color" content="#050507">
     <link rel="manifest" href="/manifest.json">
-    <title>PSH Diet | AI Nutrition & Fitness Tracker</title>
+    <title>PSH Diet | AI Nutrition &amp; Fitness Tracker</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@600;700;800;900&display=swap" rel="stylesheet">
     <style>
         :root {
-            --bg: #070709;
-            --surface: rgba(20, 20, 25, 0.78);
-            --surface-solid: #121216;
-            --surface-2: rgba(30, 30, 38, 0.85);
+            --bg: #050507;
+            --bg-elev: #0c0c10;
+            --card: rgba(18, 18, 24, 0.72);
+            --card-solid: #111116;
+            --card-hover: rgba(28, 28, 36, 0.85);
             --border: rgba(255, 255, 255, 0.08);
-            --border-strong: rgba(239, 68, 68, 0.35);
-            --red: #ef4444;
-            --red-glow: #ff3b3b;
-            --red-dark: #991b1b;
-            --red-soft: rgba(239, 68, 68, 0.14);
+            --border-light: rgba(255, 255, 255, 0.14);
+            --red: #ff2e43;
+            --red-2: #dc2626;
+            --red-deep: #7f1d1d;
+            --red-soft: rgba(255, 46, 67, 0.13);
+            --red-glow: rgba(255, 46, 67, 0.42);
+            --amber: #f59e0b;
+            --ice: #e4e4e7;
             --text: #fafafa;
-            --muted: #a1a1aa;
-            --glass: blur(18px) saturate(140%);
+            --muted: #8e8e98;
+            --glass: blur(22px) saturate(150%);
         }
         * {
             box-sizing: border-box;
             margin: 0;
             padding: 0;
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
             -webkit-tap-highlight-color: transparent;
+        }
+        h1, h2, h3, .display-num, .brand-font {
+            font-family: 'Outfit', 'Inter', sans-serif;
         }
         html, body {
             background: var(--bg);
             color: var(--text);
-            line-height: 1.45;
+            line-height: 1.4;
             min-height: 100vh;
             overflow-x: hidden;
+            -webkit-font-smoothing: antialiased;
         }
         body {
-            padding-bottom: 108px;
+            padding-bottom: 112px;
             background-image:
-                radial-gradient(ellipse 80% 45% at 50% -10%, rgba(239, 68, 68, 0.16), transparent 70%),
-                radial-gradient(ellipse 50% 40% at 90% 35%, rgba(185, 28, 28, 0.08), transparent 70%),
-                radial-gradient(ellipse 50% 35% at 10% 80%, rgba(239, 68, 68, 0.06), transparent 70%);
+                radial-gradient(ellipse 90% 42% at 50% -12%, rgba(255, 46, 67, 0.22), transparent 68%),
+                radial-gradient(circle at 88% 28%, rgba(220, 38, 38, 0.09), transparent 45%),
+                radial-gradient(circle at 12% 72%, rgba(255, 46, 67, 0.07), transparent 45%);
         }
         button, a, [data-action] {
             touch-action: manipulation;
         }
 
-        /* Off-screen file input for mobile WebView/PWA reliability */
         #camInput {
             position: fixed;
             left: -9999px;
@@ -112,38 +119,245 @@ HTML_TEMPLATE = """<!DOCTYPE html>
             top: -80px;
             left: 50%;
             transform: translateX(-50%);
-            z-index: 2500;
-            background: rgba(18, 18, 24, 0.94);
+            z-index: 3000;
+            background: rgba(16, 16, 22, 0.94);
             backdrop-filter: var(--glass);
             color: #fff;
-            border: 1px solid rgba(255, 255, 255, 0.12);
+            border: 1px solid rgba(255, 255, 255, 0.14);
             border-left: 3px solid var(--red);
-            padding: 0.72rem 1.25rem;
+            padding: 0.72rem 1.3rem;
             border-radius: 999px;
-            font-size: 0.84rem;
+            font-size: 0.82rem;
             font-weight: 700;
-            box-shadow: 0 16px 36px rgba(0, 0, 0, 0.7), 0 0 20px rgba(239, 68, 68, 0.2);
+            box-shadow: 0 18px 40px rgba(0, 0, 0, 0.75), 0 0 24px rgba(255, 46, 67, 0.22);
             transition: top 0.35s cubic-bezier(0.22, 1, 0.36, 1);
             white-space: nowrap;
         }
         #toast.visible { top: 18px; }
         #slowNetBar {
             display: none;
-            background: rgba(239, 68, 68, 0.16);
-            border-bottom: 1px solid rgba(239, 68, 68, 0.4);
-            color: #fca5a5;
+            background: rgba(255, 46, 67, 0.16);
+            border-bottom: 1px solid rgba(255, 46, 67, 0.35);
+            color: #fda4af;
             text-align: center;
-            font-size: 0.76rem;
+            font-size: 0.74rem;
             font-weight: 700;
             padding: 0.45rem 1rem;
         }
 
-        /* HEADER */
+        /* ==================== ONBOARDING / SETUP SCREEN ==================== */
+        #setupScreen {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 500;
+            background: #050507;
+            background-image:
+                radial-gradient(ellipse 100% 45% at 50% -10%, rgba(255, 46, 67, 0.28), transparent 65%),
+                radial-gradient(circle at 85% 85%, rgba(185, 28, 28, 0.14), transparent 50%);
+            overflow-y: auto;
+            padding: 1.25rem 1rem 3rem;
+        }
+        .setup-wrap {
+            max-width: 440px;
+            margin: 0 auto;
+        }
+        .setup-hero {
+            text-align: left;
+            padding: 0.8rem 0.2rem 1.25rem;
+        }
+        .setup-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            background: rgba(255, 46, 67, 0.12);
+            border: 1px solid rgba(255, 46, 67, 0.35);
+            padding: 0.3rem 0.75rem 0.3rem 0.35rem;
+            border-radius: 999px;
+            margin-bottom: 0.9rem;
+        }
+        .setup-pill-tag {
+            background: linear-gradient(135deg, var(--red), var(--red-2));
+            color: #fff;
+            font-size: 0.66rem;
+            font-weight: 900;
+            padding: 0.18rem 0.5rem;
+            border-radius: 999px;
+            letter-spacing: 0.08em;
+        }
+        .setup-pill-txt {
+            font-size: 0.7rem;
+            font-weight: 800;
+            color: #fda4af;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+        }
+        .setup-hero h1 {
+            font-size: 2rem;
+            font-weight: 900;
+            line-height: 1.1;
+            letter-spacing: -0.03em;
+            background: linear-gradient(180deg, #ffffff 30%, #a1a1aa 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 0.45rem;
+        }
+        .setup-hero p {
+            font-size: 0.84rem;
+            color: var(--muted);
+            line-height: 1.5;
+        }
+        .setup-card {
+            background: rgba(16, 16, 22, 0.82);
+            backdrop-filter: var(--glass);
+            -webkit-backdrop-filter: var(--glass);
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            border-radius: 26px;
+            padding: 1.35rem 1.2rem;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+        }
+        .field-lbl {
+            display: block;
+            font-size: 0.7rem;
+            color: var(--muted);
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.07em;
+            margin-bottom: 0.4rem;
+        }
+        .input-shell {
+            position: relative;
+            margin-bottom: 0.95rem;
+        }
+        .field-inp {
+            width: 100%;
+            background: rgba(5, 5, 8, 0.75);
+            border: 1px solid var(--border);
+            color: #fff;
+            padding: 0.88rem 1rem;
+            border-radius: 15px;
+            font-size: 0.96rem;
+            font-weight: 600;
+            outline: none;
+            transition: border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+        .field-inp.has-unit { padding-right: 2.8rem; }
+        .field-inp:focus {
+            border-color: var(--red);
+            box-shadow: 0 0 0 3px rgba(255, 46, 67, 0.16);
+        }
+        .inp-unit {
+            position: absolute;
+            right: 0.9rem;
+            top: 50%;
+            transform: translateY(-50%);
+            font-size: 0.74rem;
+            font-weight: 700;
+            color: var(--muted);
+            pointer-events: none;
+        }
+        .mode-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 0.6rem;
+            margin-bottom: 1.15rem;
+        }
+        .mode-opt {
+            position: relative;
+            background: rgba(255, 255, 255, 0.025);
+            border: 1px solid var(--border);
+            border-radius: 18px;
+            padding: 0.95rem 0.4rem;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .mode-opt .mode-ico {
+            width: 38px;
+            height: 38px;
+            margin: 0 auto 0.45rem;
+            border-radius: 12px;
+            background: rgba(255, 255, 255, 0.05);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.2rem;
+            transition: all 0.22s ease;
+        }
+        .mode-opt.active {
+            background: linear-gradient(180deg, rgba(255, 46, 67, 0.18), rgba(255, 46, 67, 0.04));
+            border-color: var(--red);
+            box-shadow: 0 8px 24px rgba(255, 46, 67, 0.22);
+            transform: translateY(-2px);
+        }
+        .mode-opt.active .mode-ico {
+            background: linear-gradient(135deg, var(--red), var(--red-2));
+            box-shadow: 0 4px 14px rgba(255, 46, 67, 0.45);
+        }
+        .bmi-card {
+            display: none;
+            background: rgba(5, 5, 8, 0.7);
+            border: 1px solid rgba(255, 46, 67, 0.28);
+            border-radius: 18px;
+            padding: 0.95rem 1rem;
+            margin-bottom: 1.05rem;
+        }
+        .bmi-spectrum {
+            position: relative;
+            height: 7px;
+            border-radius: 999px;
+            background: linear-gradient(90deg, #38bdf8 0%, #22c55e 38%, #f59e0b 68%, #ff2e43 100%);
+            margin: 0.65rem 0 0.4rem;
+        }
+        .bmi-pin {
+            position: absolute;
+            top: 50%;
+            left: 40%;
+            width: 15px;
+            height: 15px;
+            border-radius: 50%;
+            background: #fff;
+            border: 3px solid #050507;
+            transform: translate(-50%, -50%);
+            box-shadow: 0 0 10px rgba(255, 255, 255, 0.8);
+            transition: left 0.35s ease;
+        }
+        .live-plan-preview {
+            display: none;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.55rem;
+            margin-bottom: 1rem;
+        }
+        .lp-tile {
+            background: rgba(255, 46, 67, 0.08);
+            border: 1px solid rgba(255, 46, 67, 0.25);
+            border-radius: 14px;
+            padding: 0.65rem 0.75rem;
+            text-align: center;
+        }
+        .btn-primary {
+            width: 100%;
+            padding: 0.98rem 1.2rem;
+            border-radius: 16px;
+            border: none;
+            background: linear-gradient(135deg, #ff2e43 0%, #c81e1e 100%);
+            color: #fff;
+            font-family: 'Outfit', sans-serif;
+            font-size: 1rem;
+            font-weight: 800;
+            letter-spacing: 0.01em;
+            cursor: pointer;
+            box-shadow: 0 10px 28px rgba(255, 46, 67, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+            transition: transform 0.15s ease, box-shadow 0.2s ease;
+        }
+        .btn-primary:active { transform: scale(0.97); }
+
+        /* ==================== HEADER ==================== */
         .app-header {
             position: sticky;
             top: 0;
             z-index: 50;
-            background: rgba(7, 7, 9, 0.78);
+            background: rgba(5, 5, 7, 0.72);
             backdrop-filter: var(--glass);
             -webkit-backdrop-filter: var(--glass);
             border-bottom: 1px solid var(--border);
@@ -151,230 +365,306 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         .header-inner {
             max-width: 520px;
             margin: 0 auto;
-            padding: 0.85rem 1rem;
+            padding: 0.8rem 1rem;
             display: flex;
             align-items: center;
             justify-content: space-between;
         }
-        .btn-coach {
-            background: linear-gradient(135deg, rgba(239, 68, 68, 0.18), rgba(20, 20, 26, 0.9));
-            border: 1px solid rgba(239, 68, 68, 0.5);
-            color: #fff;
-            padding: 0.5rem 1.05rem;
-            border-radius: 999px;
-            font-size: 0.84rem;
-            font-weight: 700;
-            display: inline-flex;
+        .brand-lockup {
+            display: flex;
             align-items: center;
-            gap: 0.45rem;
-            cursor: pointer;
-            box-shadow: 0 4px 18px rgba(239, 68, 68, 0.18);
-            transition: transform 0.15s ease, box-shadow 0.2s ease;
+            gap: 0.55rem;
         }
-        .btn-coach:active { transform: scale(0.95); }
+        .brand-mark {
+            width: 32px;
+            height: 32px;
+            border-radius: 10px;
+            background: linear-gradient(135deg, var(--red), #991b1b);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Outfit', sans-serif;
+            font-weight: 900;
+            font-size: 0.85rem;
+            color: #fff;
+            box-shadow: 0 4px 16px var(--red-glow);
+        }
+        .brand-name {
+            font-family: 'Outfit', sans-serif;
+            font-weight: 900;
+            font-size: 1.05rem;
+            letter-spacing: -0.02em;
+        }
+        .brand-name span { color: var(--red); }
         .header-badges {
             display: flex;
             align-items: center;
             gap: 0.45rem;
         }
         .pill-badge {
-            background: rgba(255, 255, 255, 0.04);
+            background: rgba(255, 255, 255, 0.05);
             border: 1px solid var(--border);
-            padding: 0.44rem 0.78rem;
+            padding: 0.42rem 0.78rem;
             border-radius: 999px;
-            font-size: 0.75rem;
+            font-size: 0.74rem;
             font-weight: 800;
             letter-spacing: 0.03em;
             display: inline-flex;
             align-items: center;
             gap: 0.3rem;
             cursor: pointer;
-            transition: transform 0.15s ease, border-color 0.2s ease;
+            transition: transform 0.15s ease;
         }
-        .pill-badge:active { transform: scale(0.95); }
+        .pill-badge:active { transform: scale(0.94); }
+        .btn-coach-mini {
+            background: linear-gradient(135deg, rgba(255, 46, 67, 0.2), rgba(20, 20, 28, 0.9));
+            border: 1px solid rgba(255, 46, 67, 0.5);
+            color: #fff;
+            padding: 0.44rem 0.85rem;
+            border-radius: 999px;
+            font-size: 0.76rem;
+            font-weight: 800;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            cursor: pointer;
+            box-shadow: 0 4px 16px rgba(255, 46, 67, 0.22);
+        }
 
-        /* 7-DAY DATE STRIP */
+        /* ==================== WEEK STRIP ==================== */
         .week-bar {
             max-width: 520px;
             margin: 0 auto;
-            padding: 0.85rem 1rem 0.4rem;
+            padding: 0.85rem 1rem 0.35rem;
             display: grid;
             grid-template-columns: repeat(7, 1fr);
-            gap: 0.32rem;
+            gap: 0.34rem;
         }
         .day-item {
             display: flex;
             flex-direction: column;
             align-items: center;
-            gap: 0.38rem;
-            padding: 0.5rem 0.15rem;
-            border-radius: 22px;
+            gap: 0.32rem;
+            padding: 0.52rem 0.15rem;
+            border-radius: 18px;
             border: 1px solid transparent;
             cursor: pointer;
             transition: all 0.2s ease;
         }
-        .day-item .d-name { font-size: 0.68rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+        .day-item .d-name { font-size: 0.64rem; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
         .day-item .d-num {
-            width: 34px;
-            height: 34px;
-            border-radius: 50%;
-            background: rgba(255, 255, 255, 0.04);
+            width: 32px;
+            height: 32px;
+            border-radius: 11px;
+            background: rgba(255, 255, 255, 0.035);
             border: 1px solid var(--border);
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 0.84rem;
+            font-family: 'Outfit', sans-serif;
+            font-size: 0.86rem;
             font-weight: 700;
-            transition: all 0.2s ease;
         }
+        .day-dot { width: 4px; height: 4px; border-radius: 50%; background: transparent; }
+        .day-item.has-log .day-dot { background: var(--red); }
         .day-item.active {
-            background: linear-gradient(180deg, rgba(239, 68, 68, 0.18), rgba(239, 68, 68, 0.04));
-            border-color: rgba(239, 68, 68, 0.45);
+            background: linear-gradient(180deg, rgba(255, 46, 67, 0.18), rgba(255, 46, 67, 0.03));
+            border-color: rgba(255, 46, 67, 0.45);
         }
-        .day-item.active .d-name { color: #fff; font-weight: 800; }
+        .day-item.active .d-name { color: #fff; }
         .day-item.active .d-num {
-            background: linear-gradient(135deg, #ef4444, #b91c1c);
-            border-color: #ef4444;
+            background: linear-gradient(135deg, var(--red), var(--red-2));
+            border-color: var(--red);
             color: #fff;
-            box-shadow: 0 4px 14px rgba(239, 68, 68, 0.45);
+            box-shadow: 0 4px 16px var(--red-glow);
         }
 
-        /* MAIN LAYOUT */
+        /* ==================== MAIN CONTENT ==================== */
         .main-wrap {
             max-width: 520px;
             margin: 0 auto;
-            padding: 0.3rem 1rem;
+            padding: 0.25rem 1rem;
         }
         .sec-header {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            margin: 1.25rem 0 0.65rem;
+            margin: 1.3rem 0 0.65rem;
         }
         .sec-header h2 {
-            font-size: 1.08rem;
+            font-size: 1.12rem;
             font-weight: 800;
             letter-spacing: -0.02em;
-            display: flex;
-            align-items: center;
-            gap: 0.4rem;
         }
         .sec-link {
-            font-size: 0.78rem;
+            font-size: 0.76rem;
             color: var(--muted);
-            font-weight: 600;
+            font-weight: 700;
             cursor: pointer;
-            padding: 0.2rem 0.4rem;
-            border-radius: 8px;
         }
-        .sec-link:active { color: #fff; }
-
-        /* GLASS PANELS */
         .panel {
-            background: var(--surface);
+            background: var(--card);
             backdrop-filter: var(--glass);
             -webkit-backdrop-filter: var(--glass);
             border: 1px solid var(--border);
-            border-radius: 22px;
+            border-radius: 24px;
             padding: 1.25rem;
-            margin-bottom: 0.85rem;
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-            transition: transform 0.2s ease, border-color 0.2s ease;
-        }
-        .hero-panel {
-            background: linear-gradient(165deg, rgba(28, 20, 22, 0.88), rgba(14, 14, 18, 0.92));
-            border-color: rgba(239, 68, 68, 0.22);
+            margin-bottom: 0.9rem;
+            box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.06);
         }
 
-        /* BUDGET GAUGE */
+        /* HERO CALORIE BENTO */
+        .hero-card {
+            background: linear-gradient(160deg, rgba(32, 16, 20, 0.88) 0%, rgba(12, 12, 17, 0.95) 65%);
+            border: 1px solid rgba(255, 46, 67, 0.26);
+            position: relative;
+            overflow: hidden;
+        }
+        .hero-card::before {
+            content: "";
+            position: absolute;
+            top: -50px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 240px;
+            height: 110px;
+            background: radial-gradient(circle, rgba(255, 46, 67, 0.22), transparent 70%);
+            pointer-events: none;
+        }
+        .hero-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 0.6rem;
+        }
+        .pct-badge {
+            font-size: 0.7rem;
+            font-weight: 800;
+            color: #fda4af;
+            background: rgba(255, 46, 67, 0.14);
+            border: 1px solid rgba(255, 46, 67, 0.3);
+            padding: 0.24rem 0.65rem;
+            border-radius: 999px;
+        }
         .budget-grid {
             display: grid;
-            grid-template-columns: 76px 1fr 76px;
+            grid-template-columns: 74px 1fr 74px;
             align-items: center;
             text-align: center;
         }
-        .b-stat-label { font-size: 0.72rem; color: var(--muted); font-weight: 600; }
-        .b-stat-num { font-size: 1.4rem; font-weight: 900; margin: 0.15rem 0; letter-spacing: -0.02em; }
-        .b-stat-unit { font-size: 0.68rem; color: var(--muted); font-weight: 600; text-transform: uppercase; }
-        .arc-box { position: relative; width: 192px; height: 112px; margin: 0 auto; }
+        .b-stat-label { font-size: 0.68rem; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
+        .b-stat-num { font-family: 'Outfit', sans-serif; font-size: 1.45rem; font-weight: 800; margin: 0.15rem 0; }
+        .b-stat-unit { font-size: 0.66rem; color: var(--muted); font-weight: 600; }
+        .arc-box { position: relative; width: 196px; height: 114px; margin: 0 auto; }
         .arc-center-text { position: absolute; bottom: 4px; left: 0; right: 0; text-align: center; }
-        .arc-glow { filter: drop-shadow(0 0 8px rgba(239, 68, 68, 0.55)); }
+        .arc-glow { filter: drop-shadow(0 0 10px rgba(255, 46, 67, 0.6)); }
         .goal-chip {
             display: inline-flex;
             align-items: center;
             gap: 0.35rem;
-            margin: 0.65rem auto 1.1rem;
-            padding: 0.44rem 1.05rem;
+            margin: 0.55rem auto 1.1rem;
+            padding: 0.42rem 1rem;
             border-radius: 999px;
             background: rgba(255, 255, 255, 0.05);
-            border: 1px solid rgba(255, 255, 255, 0.1);
+            border: 1px solid var(--border-light);
             color: #fff;
-            font-size: 0.78rem;
+            font-size: 0.76rem;
             font-weight: 700;
             cursor: pointer;
-            transition: transform 0.15s ease;
         }
-        .goal-chip:active { transform: scale(0.95); }
+
+        /* MACRO MINI-CARDS */
         .macros-grid {
             display: grid;
             grid-template-columns: repeat(3, 1fr);
-            gap: 0.85rem;
-            padding-top: 1.05rem;
+            gap: 0.6rem;
+            padding-top: 1rem;
             border-top: 1px solid var(--border);
             text-align: left;
         }
-        .macro-lbl { font-size: 0.74rem; color: var(--muted); font-weight: 600; }
-        .macro-val { font-size: 0.82rem; font-weight: 800; margin: 0.22rem 0 0.4rem; }
-        .bar-track { height: 6px; background: rgba(255, 255, 255, 0.08); border-radius: 999px; overflow: hidden; }
+        .macro-box {
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 0.72rem 0.7rem;
+        }
+        .macro-lbl { font-size: 0.68rem; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+        .macro-val { font-family: 'Outfit', sans-serif; font-size: 0.9rem; font-weight: 800; margin: 0.25rem 0 0.45rem; }
+        .bar-track { height: 5px; background: rgba(255, 255, 255, 0.09); border-radius: 999px; overflow: hidden; }
         .bar-fill {
             height: 100%;
-            background: linear-gradient(90deg, #dc2626, #f87171);
             border-radius: 999px;
             width: 0%;
-            transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
-            box-shadow: 0 0 10px rgba(239, 68, 68, 0.4);
+            transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1);
         }
+        .bar-prot { background: linear-gradient(90deg, #ff2e43, #fb7185); box-shadow: 0 0 8px rgba(255, 46, 67, 0.45); }
+        .bar-carb { background: linear-gradient(90deg, #e4e4e7, #ffffff); }
+        .bar-fat { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
 
-        /* EATEN BANNER */
-        .eaten-banner {
-            background: linear-gradient(160deg, #b91c1c 0%, #450a0a 75%, #1c0505 100%);
-            border: 1px solid rgba(239, 68, 68, 0.5);
-            border-radius: 24px;
-            padding: 1.65rem 1.2rem;
-            text-align: center;
-            position: relative;
-            overflow: hidden;
-            margin-bottom: 0.85rem;
-            box-shadow: 0 14px 32px rgba(185, 28, 28, 0.22);
+        /* QUICK ACTION STRIP */
+        .quick-strip {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 0.6rem;
+            margin-bottom: 0.9rem;
         }
-        .eaten-banner::after {
-            content: "";
-            position: absolute;
-            bottom: 0;
-            left: -10%;
-            width: 120%;
-            height: 52%;
-            background: rgba(7, 7, 9, 0.35);
-            border-radius: 50% 50% 0 0;
-            pointer-events: none;
-        }
-        .btn-log-now {
-            position: relative;
-            z-index: 2;
-            width: 82%;
-            max-width: 260px;
-            padding: 0.9rem 1.25rem;
-            border-radius: 999px;
-            background: #09090b;
+        .qs-btn {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 18px;
+            padding: 0.85rem 0.5rem;
             color: #fff;
-            border: 1px solid rgba(255, 255, 255, 0.18);
-            font-size: 0.95rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 0.4rem;
+            cursor: pointer;
+            font-size: 0.75rem;
+            font-weight: 700;
+            transition: transform 0.15s ease, border-color 0.2s ease;
+        }
+        .qs-btn:active { transform: scale(0.95); border-color: var(--red); }
+        .qs-btn.primary-qs {
+            background: linear-gradient(145deg, rgba(255, 46, 67, 0.22), rgba(20, 14, 18, 0.9));
+            border-color: rgba(255, 46, 67, 0.45);
+        }
+        .qs-ico {
+            width: 34px;
+            height: 34px;
+            border-radius: 11px;
+            background: rgba(255, 255, 255, 0.06);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.05rem;
+        }
+        .primary-qs .qs-ico { background: linear-gradient(135deg, var(--red), var(--red-2)); }
+
+        /* EMPTY EATEN BANNER */
+        .eaten-banner {
+            background: linear-gradient(155deg, rgba(185, 28, 28, 0.35) 0%, rgba(16, 16, 22, 0.92) 75%);
+            border: 1px solid rgba(255, 46, 67, 0.35);
+            border-radius: 24px;
+            padding: 1.55rem 1.2rem;
+            text-align: center;
+            margin-bottom: 0.9rem;
+        }
+        .eaten-cta-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.6rem;
+            margin-top: 1rem;
+        }
+        .btn-dark-pill {
+            padding: 0.85rem 1rem;
+            border-radius: 14px;
+            background: rgba(255, 255, 255, 0.07);
+            border: 1px solid var(--border-light);
+            color: #fff;
+            font-size: 0.84rem;
             font-weight: 800;
             cursor: pointer;
-            box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55);
-            transition: transform 0.15s ease;
         }
-        .btn-log-now:active { transform: scale(0.96); }
 
         /* MEAL ITEMS */
         .meal-item {
@@ -382,18 +672,32 @@ HTML_TEMPLATE = """<!DOCTYPE html>
             align-items: center;
             justify-content: space-between;
             gap: 0.65rem;
-            padding: 0.9rem 0;
+            padding: 0.95rem 0;
             border-bottom: 1px solid var(--border);
         }
         .meal-item:last-child { border-bottom: none; }
-        .meal-title { font-size: 0.92rem; font-weight: 700; word-break: break-word; }
-        .meal-sub { font-size: 0.74rem; color: var(--muted); margin-top: 0.15rem; font-weight: 500; }
+        .meal-title { font-size: 0.93rem; font-weight: 700; word-break: break-word; }
+        .macro-pills {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.35rem;
+            margin-top: 0.3rem;
+        }
+        .m-pill {
+            font-size: 0.68rem;
+            font-weight: 700;
+            padding: 0.16rem 0.48rem;
+            border-radius: 6px;
+            background: rgba(255, 255, 255, 0.06);
+            color: var(--muted);
+        }
+        .m-pill.p { color: #fda4af; background: rgba(255, 46, 67, 0.12); }
         .stepper-box {
             display: inline-flex;
             align-items: center;
             gap: 0.5rem;
-            margin-top: 0.45rem;
-            padding: 0.24rem 0.48rem;
+            margin-top: 0.5rem;
+            padding: 0.22rem 0.45rem;
             border-radius: 999px;
             background: rgba(255, 255, 255, 0.05);
             border: 1px solid var(--border);
@@ -411,15 +715,14 @@ HTML_TEMPLATE = """<!DOCTYPE html>
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            transition: background 0.15s ease, transform 0.1s ease;
         }
-        .step-btn:active { background: var(--red); transform: scale(0.9); }
+        .step-btn:active { background: var(--red); }
         .remove-btn {
             width: 32px;
             height: 32px;
-            border-radius: 50%;
+            border-radius: 10px;
             background: var(--red-soft);
-            border: 1px solid rgba(239, 68, 68, 0.35);
+            border: 1px solid rgba(255, 46, 67, 0.3);
             color: var(--red);
             font-size: 1.15rem;
             font-weight: 800;
@@ -431,34 +734,53 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         }
         .btn-soft-red {
             width: 100%;
-            padding: 0.84rem;
-            border-radius: 999px;
+            padding: 0.85rem;
+            border-radius: 15px;
             background: var(--red-soft);
-            border: 1px solid rgba(239, 68, 68, 0.35);
-            color: #fca5a5;
-            font-size: 0.86rem;
+            border: 1px solid rgba(255, 46, 67, 0.32);
+            color: #fda4af;
+            font-size: 0.85rem;
             font-weight: 800;
             cursor: pointer;
             margin-top: 0.85rem;
-            transition: transform 0.15s ease, background 0.2s ease;
+            transition: transform 0.15s ease;
         }
-        .btn-soft-red:active { transform: scale(0.97); background: rgba(239, 68, 68, 0.25); }
+        .btn-soft-red:active { transform: scale(0.97); }
+
+        /* QUICK WORKOUT CHIPS */
+        .wk-chips {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 0.5rem;
+            margin-top: 0.85rem;
+        }
+        .wk-chip {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--border);
+            color: #e4e4e7;
+            padding: 0.58rem 0.4rem;
+            border-radius: 12px;
+            font-size: 0.74rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .wk-chip:active { border-color: var(--red); background: var(--red-soft); }
 
         /* WATER */
         .water-cups {
             display: grid;
             grid-template-columns: repeat(8, 1fr);
-            gap: 0.44rem;
-            margin: 1rem 0 0.9rem;
+            gap: 0.42rem;
+            margin: 1rem 0 0.85rem;
         }
         .cup {
             height: 44px;
-            border-radius: 4px 4px 10px 10px;
-            background: rgba(255, 255, 255, 0.08);
-            border: 1px solid rgba(255, 255, 255, 0.14);
+            border-radius: 6px 6px 12px 12px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.12);
             color: var(--red);
             font-weight: 900;
-            font-size: 1.05rem;
+            font-size: 1rem;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -466,20 +788,20 @@ HTML_TEMPLATE = """<!DOCTYPE html>
             transition: all 0.2s ease;
         }
         .cup.active {
-            background: linear-gradient(180deg, #ef4444, #991b1b);
-            border-color: #f87171;
+            background: linear-gradient(180deg, #ff2e43, #991b1b);
+            border-color: #fb7185;
             color: #fff;
-            box-shadow: 0 4px 14px rgba(239, 68, 68, 0.35);
+            box-shadow: 0 4px 14px rgba(255, 46, 67, 0.35);
         }
 
         /* WEIGHT & CALENDAR */
         .btn-update-wt {
             background: var(--red-soft);
-            border: 1px solid rgba(239, 68, 68, 0.4);
-            color: #fca5a5;
-            padding: 0.56rem 1rem;
-            border-radius: 999px;
-            font-size: 0.82rem;
+            border: 1px solid rgba(255, 46, 67, 0.38);
+            color: #fda4af;
+            padding: 0.55rem 0.95rem;
+            border-radius: 12px;
+            font-size: 0.8rem;
             font-weight: 800;
             cursor: pointer;
             white-space: nowrap;
@@ -488,17 +810,17 @@ HTML_TEMPLATE = """<!DOCTYPE html>
             margin-top: 0.9rem;
             padding: 0.95rem;
             border-radius: 16px;
-            background: rgba(0, 0, 0, 0.28);
+            background: rgba(5, 5, 8, 0.55);
             border: 1px solid var(--border);
         }
         .cal-grid {
             display: grid;
             grid-template-columns: repeat(7, 1fr);
-            gap: 0.28rem;
+            gap: 0.26rem;
             margin-top: 0.65rem;
             text-align: center;
         }
-        .cal-h { font-size: 0.64rem; color: var(--muted); font-weight: 700; }
+        .cal-h { font-size: 0.62rem; color: var(--muted); font-weight: 700; }
         .cal-d {
             font-size: 0.72rem;
             padding: 0.34rem 0;
@@ -507,37 +829,39 @@ HTML_TEMPLATE = """<!DOCTYPE html>
             color: var(--muted);
             font-weight: 600;
         }
-        .cal-d.today { border: 1px solid rgba(255, 255, 255, 0.75); color: #fff; font-weight: 800; }
+        .cal-d.today { border: 1px solid rgba(255, 255, 255, 0.8); color: #fff; font-weight: 800; }
         .cal-d.goal-day {
-            background: linear-gradient(135deg, #ef4444, #b91c1c);
+            background: linear-gradient(135deg, var(--red), var(--red-2));
             color: #fff;
             font-weight: 900;
-            box-shadow: 0 2px 10px rgba(239, 68, 68, 0.45);
+            box-shadow: 0 2px 10px var(--red-glow);
         }
 
         /* MOOD */
-        .mood-list { display: flex; justify-content: center; gap: 0.8rem; margin: 0.4rem 0 0.9rem; }
+        .mood-list { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.65rem; margin: 0.4rem 0 0.85rem; }
         .mood-btn {
-            width: 54px;
-            height: 54px;
-            border-radius: 18px;
-            background: rgba(255, 255, 255, 0.04);
+            padding: 0.75rem 0.25rem;
+            border-radius: 16px;
+            background: rgba(255, 255, 255, 0.035);
             border: 1px solid var(--border);
-            font-size: 1.55rem;
             display: flex;
+            flex-direction: column;
             align-items: center;
-            justify-content: center;
+            gap: 0.25rem;
             cursor: pointer;
             transition: all 0.2s ease;
         }
+        .mood-btn span:first-child { font-size: 1.45rem; }
+        .mood-btn span:last-child { font-size: 0.66rem; color: var(--muted); font-weight: 700; }
         .mood-btn.selected {
             border-color: var(--red);
             background: var(--red-soft);
-            transform: scale(1.1);
-            box-shadow: 0 6px 18px rgba(239, 68, 68, 0.3);
+            transform: translateY(-2px);
+            box-shadow: 0 6px 18px rgba(255, 46, 67, 0.26);
         }
+        .mood-btn.selected span:last-child { color: #fff; }
 
-        /* FLOATING GLASS BOTTOM NAV */
+        /* FLOATING GLASS BOTTOM DOCK */
         .bottom-bar {
             position: fixed;
             bottom: 12px;
@@ -547,15 +871,15 @@ HTML_TEMPLATE = """<!DOCTYPE html>
             max-width: 496px;
             height: 66px;
             z-index: 60;
-            background: rgba(16, 16, 20, 0.88);
-            backdrop-filter: blur(22px) saturate(160%);
-            -webkit-backdrop-filter: blur(22px) saturate(160%);
-            border: 1px solid rgba(255, 255, 255, 0.1);
+            background: rgba(14, 14, 19, 0.88);
+            backdrop-filter: blur(24px) saturate(160%);
+            -webkit-backdrop-filter: blur(24px) saturate(160%);
+            border: 1px solid rgba(255, 255, 255, 0.11);
             border-radius: 26px;
             display: flex;
             align-items: center;
             justify-content: space-around;
-            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+            box-shadow: 0 18px 44px rgba(0, 0, 0, 0.72);
         }
         .tab-link {
             display: flex;
@@ -564,7 +888,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
             gap: 0.22rem;
             color: var(--muted);
             text-decoration: none;
-            font-size: 0.68rem;
+            font-size: 0.66rem;
             font-weight: 700;
             width: 58px;
             transition: color 0.2s ease, transform 0.15s ease;
@@ -572,31 +896,31 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         .tab-link:active { transform: scale(0.92); }
         .tab-link.active { color: var(--red); }
         .scan-fab {
-            width: 60px;
-            height: 60px;
+            width: 62px;
+            height: 62px;
             border-radius: 50%;
-            background: linear-gradient(135deg, #ff4545, #b91c1c);
+            background: linear-gradient(135deg, #ff3b52, #b91c1c);
             color: #fff;
-            border: 4px solid #070709;
-            margin-top: -32px;
+            border: 4px solid #050507;
+            margin-top: -34px;
             display: flex;
             align-items: center;
             justify-content: center;
-            box-shadow: 0 8px 26px rgba(239, 68, 68, 0.55);
+            box-shadow: 0 8px 28px rgba(255, 46, 67, 0.6);
             cursor: pointer;
             transition: transform 0.15s ease;
         }
         .scan-fab:active { transform: scale(0.92); }
 
-        /* SHEETS & ONBOARDING */
+        /* SHEETS & MODALS */
         .overlay {
             display: none;
             position: fixed;
             inset: 0;
             z-index: 200;
-            background: rgba(0, 0, 0, 0.78);
-            backdrop-filter: blur(8px);
-            -webkit-backdrop-filter: blur(8px);
+            background: rgba(0, 0, 0, 0.8);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
             align-items: flex-end;
             justify-content: center;
         }
@@ -605,95 +929,31 @@ HTML_TEMPLATE = """<!DOCTYPE html>
             max-width: 520px;
             max-height: 88vh;
             overflow-y: auto;
-            background: rgba(18, 18, 23, 0.96);
+            background: rgba(16, 16, 22, 0.97);
             border-top: 1px solid rgba(255, 255, 255, 0.12);
             border-radius: 28px 28px 0 0;
             padding: 1.35rem 1.2rem 2rem;
-            box-shadow: 0 -16px 40px rgba(0, 0, 0, 0.7);
+            box-shadow: 0 -20px 50px rgba(0, 0, 0, 0.75);
             animation: slideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1);
         }
         @keyframes slideUp {
-            from { transform: translateY(40px); opacity: 0.6; }
+            from { transform: translateY(36px); opacity: 0.6; }
             to { transform: translateY(0); opacity: 1; }
         }
-        #setupScreen {
-            display: none;
-            position: fixed;
-            inset: 0;
-            z-index: 500;
-            background: var(--bg);
-            overflow-y: auto;
-            padding: 1.2rem 1rem 3rem;
-        }
-        .setup-card {
-            max-width: 440px;
-            margin: 0.5rem auto;
-            background: var(--surface);
-            backdrop-filter: var(--glass);
-            border: 1px solid rgba(239, 68, 68, 0.25);
-            border-radius: 24px;
-            padding: 1.6rem 1.3rem;
-            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
-        }
-        .field-lbl { display: block; font-size: 0.75rem; color: var(--muted); font-weight: 700; margin-bottom: 0.35rem; text-transform: uppercase; letter-spacing: 0.04em; }
-        .field-inp {
-            width: 100%;
-            background: rgba(0, 0, 0, 0.45);
-            border: 1px solid var(--border);
-            color: #fff;
-            padding: 0.82rem 0.95rem;
-            border-radius: 13px;
-            font-size: 0.94rem;
-            margin-bottom: 0.9rem;
-            outline: none;
-            transition: border-color 0.2s ease;
-        }
-        .field-inp:focus { border-color: var(--red); }
-        .mode-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.55rem; margin-bottom: 1rem; }
-        .mode-opt {
-            background: rgba(255, 255, 255, 0.03);
-            border: 1px solid var(--border);
-            border-radius: 16px;
-            padding: 0.8rem 0.35rem;
-            text-align: center;
-            cursor: pointer;
-            transition: all 0.2s ease;
-        }
-        .mode-opt.active {
-            background: var(--red-soft);
-            border-color: var(--red);
-            box-shadow: 0 6px 18px rgba(239, 68, 68, 0.2);
-        }
-        .btn-primary {
-            width: 100%;
-            padding: 0.92rem;
-            border-radius: 14px;
-            border: none;
-            background: linear-gradient(135deg, #ef4444, #b91c1c);
-            color: #fff;
-            font-size: 0.95rem;
-            font-weight: 800;
-            cursor: pointer;
-            box-shadow: 0 6px 20px rgba(239, 68, 68, 0.35);
-            transition: transform 0.15s ease;
-        }
-        .btn-primary:active { transform: scale(0.97); }
-
-        /* FOOD SHEET & CHAT */
         .search-bar {
             display: flex;
             align-items: center;
             gap: 0.6rem;
-            background: rgba(0, 0, 0, 0.45);
+            background: rgba(5, 5, 8, 0.75);
             border: 1px solid var(--border);
             border-radius: 999px;
-            padding: 0.65rem 0.8rem 0.65rem 1rem;
+            padding: 0.58rem 0.65rem 0.58rem 1rem;
             margin-bottom: 1rem;
         }
         .search-bar input { width: 100%; background: none; border: none; color: #fff; outline: none; font-size: 0.9rem; }
         .tabs-row {
             display: flex;
-            gap: 1.05rem;
+            gap: 1.1rem;
             border-bottom: 1px solid var(--border);
             padding-bottom: 0.6rem;
             margin-bottom: 1rem;
@@ -717,16 +977,14 @@ HTML_TEMPLATE = """<!DOCTYPE html>
             display: flex;
             flex-direction: column;
             align-items: center;
-            gap: 0.4rem;
-            transition: transform 0.15s ease, border-color 0.2s ease;
+            gap: 0.38rem;
         }
-        .qa-card:active { transform: scale(0.94); border-color: var(--red); }
         .preset-card {
             display: flex;
             align-items: center;
             justify-content: space-between;
             gap: 0.6rem;
-            background: rgba(255, 255, 255, 0.04);
+            background: rgba(255, 255, 255, 0.035);
             border: 1px solid var(--border);
             border-radius: 16px;
             padding: 0.8rem 0.95rem;
@@ -735,7 +993,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         .add-circle {
             width: 34px;
             height: 34px;
-            border-radius: 50%;
+            border-radius: 11px;
             background: rgba(255, 255, 255, 0.08);
             border: 1px solid var(--border);
             color: var(--red);
@@ -753,22 +1011,22 @@ HTML_TEMPLATE = """<!DOCTYPE html>
             gap: 0.8rem;
             padding: 0.9rem 1rem;
             border-radius: 18px;
-            background: linear-gradient(135deg, rgba(239, 68, 68, 0.16), rgba(20, 20, 26, 0.9));
-            border: 1px solid rgba(239, 68, 68, 0.35);
+            background: linear-gradient(135deg, rgba(255, 46, 67, 0.16), rgba(16, 16, 22, 0.9));
+            border: 1px solid rgba(255, 46, 67, 0.35);
             margin-bottom: 0.9rem;
         }
         .coach-icon {
             width: 44px;
             height: 44px;
             border-radius: 14px;
-            background: linear-gradient(135deg, #ef4444, #991b1b);
+            background: linear-gradient(135deg, var(--red), #991b1b);
             display: flex;
             align-items: center;
             justify-content: center;
             font-size: 1.3rem;
             font-weight: 900;
             flex-shrink: 0;
-            box-shadow: 0 6px 16px rgba(239, 68, 68, 0.35);
+            box-shadow: 0 6px 16px var(--red-glow);
         }
         .chat-box {
             max-height: 42vh;
@@ -793,7 +1051,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         .msg-user {
             align-self: flex-end;
             max-width: 82%;
-            background: linear-gradient(135deg, #ef4444, #b91c1c);
+            background: linear-gradient(135deg, var(--red), var(--red-2));
             padding: 0.72rem 1rem;
             border-radius: 18px 18px 6px 18px;
             font-size: 0.86rem;
@@ -828,13 +1086,12 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         .page.active { display: block; animation: fadeIn 0.25s ease; }
         @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 
-        /* CREATOR FOOTER WITH INSTAGRAM ICON */
-        .footer-credit { text-align: center; padding: 1.1rem 0 0.6rem; }
+        .footer-credit { text-align: center; padding: 1.15rem 0 0.6rem; }
         .footer-credit a {
             display: inline-flex;
             align-items: center;
             gap: 0.52rem;
-            background: var(--surface);
+            background: var(--card);
             border: 1px solid var(--border);
             color: #fff;
             text-decoration: none;
@@ -860,160 +1117,264 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     <div id="toast">Saved!</div>
     <input type="file" id="camInput" accept="image/*" capture="environment">
 
+    <!-- ==================== REDESIGNED ONBOARDING SCREEN ==================== -->
     <div id="setupScreen">
-        <div class="setup-card">
-            <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.5rem;">
-                <span style="background:var(--red); color:#fff; font-size:0.7rem; font-weight:900; padding:0.2rem 0.5rem; border-radius:6px; letter-spacing:0.06em;">PSH</span>
-                <span style="font-size:0.74rem; font-weight:800; color:var(--red); text-transform:uppercase; letter-spacing:0.08em;">Transformation Setup</span>
-            </div>
-            <h2 style="font-size:1.35rem; font-weight:900; margin-bottom:0.25rem; letter-spacing:-0.02em;">Personalize Your Plan</h2>
-            <p style="font-size:0.8rem; color:var(--muted); margin-bottom:1.1rem;">Enter your name, Bulk/Cut goal, and target date to build your calorie &amp; calendar roadmap.</p>
-            <label class="field-lbl">Your Name</label>
-            <input type="text" id="inpName" class="field-inp" placeholder="e.g. Om Prakash">
-            <label class="field-lbl">Select Your Goal</label>
-            <div class="mode-grid">
-                <div class="mode-opt active" data-mode="bulk">
-                    <div style="font-size:1.25rem;">💪</div>
-                    <div style="font-size:0.82rem; font-weight:800; margin-top:0.22rem;">Bulk</div>
-                    <div style="font-size:0.66rem; color:var(--muted);">Gain Muscle</div>
+        <div class="setup-wrap">
+            <div class="setup-hero">
+                <div class="setup-pill">
+                    <span class="setup-pill-tag">PSH</span>
+                    <span class="setup-pill-txt">AI Nutrition Blueprint</span>
                 </div>
-                <div class="mode-opt" data-mode="cut">
-                    <div style="font-size:1.25rem;">🔥</div>
-                    <div style="font-size:0.82rem; font-weight:800; margin-top:0.22rem;">Cut</div>
-                    <div style="font-size:0.66rem; color:var(--muted);">Lose Fat</div>
+                <h1>Forge Your<br>Physique.</h1>
+                <p>Set your stats and target date. We calculate your exact daily calories, protein, and countdown calendar.</p>
+            </div>
+
+            <div class="setup-card">
+                <label class="field-lbl">Athlete Name</label>
+                <div class="input-shell">
+                    <input type="text" id="inpName" class="field-inp" placeholder="e.g. Om Prakash">
                 </div>
-                <div class="mode-opt" data-mode="maintain">
-                    <div style="font-size:1.25rem;">⚖️</div>
-                    <div style="font-size:0.82rem; font-weight:800; margin-top:0.22rem;">Maintain</div>
-                    <div style="font-size:0.66rem; color:var(--muted);">Recomp</div>
+
+                <label class="field-lbl">Training Phase</label>
+                <div class="mode-grid">
+                    <div class="mode-opt active" data-mode="bulk">
+                        <div class="mode-ico">💪</div>
+                        <div style="font-size:0.84rem; font-weight:800;">Bulk</div>
+                        <div style="font-size:0.65rem; color:var(--muted); margin-top:0.1rem;">Build Mass</div>
+                    </div>
+                    <div class="mode-opt" data-mode="cut">
+                        <div class="mode-ico">🔥</div>
+                        <div style="font-size:0.84rem; font-weight:800;">Cut</div>
+                        <div style="font-size:0.65rem; color:var(--muted); margin-top:0.1rem;">Shred Fat</div>
+                    </div>
+                    <div class="mode-opt" data-mode="maintain">
+                        <div class="mode-ico">⚖️</div>
+                        <div style="font-size:0.84rem; font-weight:800;">Recomp</div>
+                        <div style="font-size:0.65rem; color:var(--muted); margin-top:0.1rem;">Maintain</div>
+                    </div>
                 </div>
+
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.65rem;">
+                    <div>
+                        <label class="field-lbl">Height</label>
+                        <div class="input-shell">
+                            <input type="number" id="inpHeight" class="field-inp has-unit" placeholder="175">
+                            <span class="inp-unit">cm</span>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="field-lbl">Current Weight</label>
+                        <div class="input-shell">
+                            <input type="number" id="inpWeight" class="field-inp has-unit" placeholder="70">
+                            <span class="inp-unit">kg</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="bmiBox" class="bmi-card">
+                    <div style="display:flex; justify-content:space-between; align-items:baseline;">
+                        <span style="font-size:0.7rem; color:var(--muted); font-weight:700; letter-spacing:0.06em;">LIVE BMI INDEX</span>
+                        <span style="font-size:0.78rem; font-weight:800; color:#fda4af;" id="bmiPreviewStatus">Healthy Weight</span>
+                    </div>
+                    <div class="display-num" style="font-size:1.8rem; font-weight:900; color:#fff; margin-top:0.1rem;" id="bmiPreviewVal">0.0</div>
+                    <div class="bmi-spectrum"><div class="bmi-pin" id="bmiPin"></div></div>
+                    <div style="display:flex; justify-content:space-between; font-size:0.62rem; color:var(--muted); font-weight:600;">
+                        <span>Under</span><span>Healthy</span><span>Over</span><span>High</span>
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.65rem;">
+                    <div>
+                        <label class="field-lbl">Goal Weight</label>
+                        <div class="input-shell">
+                            <input type="number" id="inpGoalWeight" class="field-inp has-unit" placeholder="75">
+                            <span class="inp-unit">kg</span>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="field-lbl">Target Date</label>
+                        <div class="input-shell">
+                            <input type="date" id="inpTargetDate" class="field-inp">
+                        </div>
+                    </div>
+                </div>
+
+                <div id="livePlanPreview" class="live-plan-preview">
+                    <div class="lp-tile">
+                        <div style="font-size:0.64rem; color:var(--muted); font-weight:700; text-transform:uppercase;">Est. Daily Target</div>
+                        <div class="display-num" style="font-size:1.15rem; font-weight:900; color:#fff; margin-top:0.1rem;"><span id="lpCal">0</span> kcal</div>
+                    </div>
+                    <div class="lp-tile">
+                        <div style="font-size:0.64rem; color:var(--muted); font-weight:700; text-transform:uppercase;">Daily Protein</div>
+                        <div class="display-num" style="font-size:1.15rem; font-weight:900; color:var(--red); margin-top:0.1rem;"><span id="lpProt">0</span> g</div>
+                    </div>
+                </div>
+
+                <button type="button" id="btnSaveSetup" class="btn-primary">Launch My Plan &rarr;</button>
             </div>
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.65rem;">
-                <div><label class="field-lbl">Height (cm)</label><input type="number" id="inpHeight" class="field-inp" placeholder="175"></div>
-                <div><label class="field-lbl">Current Weight (kg)</label><input type="number" id="inpWeight" class="field-inp" placeholder="70"></div>
-            </div>
-            <div id="bmiBox" style="display:none; background:rgba(0,0,0,0.35); border:1px solid var(--border); border-radius:16px; padding:0.9rem; text-align:center; margin-bottom:1rem;">
-                <div style="font-size:0.68rem; color:var(--muted); font-weight:700; letter-spacing:0.06em;">CALCULATED BMI</div>
-                <div style="font-size:1.75rem; font-weight:900; color:var(--red); margin:0.15rem 0;" id="bmiPreviewVal">0.0</div>
-                <div style="font-size:0.8rem; font-weight:700;" id="bmiPreviewStatus">Healthy Weight</div>
-            </div>
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.65rem;">
-                <div><label class="field-lbl">Goal Weight (kg)</label><input type="number" id="inpGoalWeight" class="field-inp" placeholder="73.5"></div>
-                <div><label class="field-lbl">Target Date</label><input type="date" id="inpTargetDate" class="field-inp"></div>
-            </div>
-            <button type="button" id="btnSaveSetup" class="btn-primary">Build My Plan &rarr;</button>
         </div>
     </div>
 
+    <!-- ==================== TOP HEADER ==================== -->
     <header class="app-header">
         <div class="header-inner">
-            <button type="button" id="btnOpenCoach" class="btn-coach"><span style="color:var(--red); font-size:1rem;">✦</span> AI Coach</button>
+            <div class="brand-lockup">
+                <div class="brand-mark">PSH</div>
+                <div class="brand-name">PSH <span>DIET</span></div>
+            </div>
             <div class="header-badges">
-                <div class="pill-badge" id="btnModeBadge" style="color:#fca5a5; border-color:rgba(239,68,68,0.35);">👑 <span id="lblMode">BULK</span></div>
+                <button type="button" id="btnOpenCoach" class="btn-coach-mini"><span>✦</span> Coach</button>
+                <div class="pill-badge" id="btnModeBadge" style="color:#fda4af; border-color:rgba(255,46,67,0.35);"><span id="lblMode">BULK</span></div>
                 <div class="pill-badge" id="btnStreakBadge">🔥 <span id="lblStreak">1</span></div>
             </div>
         </div>
         <div id="slowNetBar">⚠️ Slow internet connection detected — AI scans may take a few extra seconds.</div>
     </header>
 
+    <!-- ==================== TRACKER PAGE ==================== -->
     <main id="pageTracker" class="page active">
         <div class="week-bar" id="weekBar"></div>
         <div class="main-wrap">
-            <div class="sec-header" style="margin-top:0.25rem;"><h2>Daily Budget</h2><span class="sec-link" id="lblGreeting">Hi, Athlete</span></div>
-            <div class="panel hero-panel" style="text-align:center;">
+            <div class="sec-header" style="margin-top:0.2rem;">
+                <h2 id="lblGreeting">Hi, Athlete</h2>
+                <span class="sec-link" id="btnEditGoal">Edit Goal &rsaquo;</span>
+            </div>
+
+            <!-- HERO CALORIE & MACRO CARD -->
+            <div class="panel hero-card" style="text-align:center;">
+                <div class="hero-top">
+                    <span style="font-size:0.72rem; color:var(--muted); font-weight:700; text-transform:uppercase; letter-spacing:0.06em;">Daily Energy</span>
+                    <span class="pct-badge" id="lblPctDone">0% of goal</span>
+                </div>
                 <div class="budget-grid">
-                    <div><div class="b-stat-label">🍴 Eaten</div><div class="b-stat-num" id="valEaten">0</div><div class="b-stat-unit">kcal</div></div>
+                    <div><div class="b-stat-label">Eaten</div><div class="b-stat-num" id="valEaten">0</div><div class="b-stat-unit">kcal</div></div>
                     <div class="arc-box">
-                        <svg width="192" height="112" viewBox="0 0 184 108">
+                        <svg width="196" height="114" viewBox="0 0 184 108">
                             <defs>
                                 <linearGradient id="redGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                                    <stop offset="0%" stop-color="#dc2626"/>
-                                    <stop offset="100%" stop-color="#f87171"/>
+                                    <stop offset="0%" stop-color="#ff2e43"/>
+                                    <stop offset="100%" stop-color="#fb7185"/>
                                 </linearGradient>
                             </defs>
                             <path d="M 16 96 A 76 76 0 0 1 168 96" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="14" stroke-linecap="round"/>
                             <path id="gaugeProgressPath" class="arc-glow" d="M 16 96 A 76 76 0 0 1 168 96" fill="none" stroke="url(#redGrad)" stroke-width="14" stroke-linecap="round" stroke-dasharray="239" stroke-dashoffset="0"/>
                         </svg>
                         <div class="arc-center-text">
-                            <div style="font-size:0.72rem; color:var(--muted); font-weight:600;">Remaining</div>
-                            <div style="font-size:2.1rem; font-weight:900; line-height:1.08; letter-spacing:-0.03em;" id="valRemaining">0</div>
-                            <div style="font-size:0.68rem; color:var(--muted); font-weight:600;">kcal</div>
+                            <div style="font-size:0.7rem; color:var(--muted); font-weight:700; text-transform:uppercase; letter-spacing:0.05em;">Remaining</div>
+                            <div class="display-num" style="font-size:2.25rem; font-weight:900; line-height:1.05; letter-spacing:-0.03em;" id="valRemaining">0</div>
+                            <div style="font-size:0.68rem; color:var(--muted); font-weight:600;">of <span id="valGoalCal">0</span> kcal</div>
                         </div>
                     </div>
-                    <div><div class="b-stat-label">🔥 Burned</div><div class="b-stat-num" id="valBurned">0</div><div class="b-stat-unit">kcal</div></div>
+                    <div><div class="b-stat-label">Burned</div><div class="b-stat-num" id="valBurned">0</div><div class="b-stat-unit">kcal</div></div>
                 </div>
-                <div class="goal-chip" id="btnEditGoal">🎯 Goal: <span id="valGoalCal">0</span> kcal &rsaquo;</div>
-                <div class="macros-grid">
-                    <div><div class="macro-lbl">Carbs</div><div class="macro-val"><span id="valCarb">0</span> / <span id="goalCarb">0</span> g</div><div class="bar-track"><div class="bar-fill" id="barCarb"></div></div></div>
-                    <div><div class="macro-lbl">Protein</div><div class="macro-val"><span id="valProt">0</span> / <span id="goalProt">0</span> g</div><div class="bar-track"><div class="bar-fill" id="barProt"></div></div></div>
-                    <div><div class="macro-lbl">Fat</div><div class="macro-val"><span id="valFat">0</span> / <span id="goalFat">0</span> g</div><div class="bar-track"><div class="bar-fill" id="barFat"></div></div></div>
+
+                <div class="macros-grid" style="margin-top:0.85rem;">
+                    <div class="macro-box">
+                        <div class="macro-lbl">Protein</div>
+                        <div class="macro-val"><span id="valProt">0</span><span style="color:var(--muted); font-weight:600; font-size:0.72rem;"> / <span id="goalProt">0</span>g</span></div>
+                        <div class="bar-track"><div class="bar-fill bar-prot" id="barProt"></div></div>
+                    </div>
+                    <div class="macro-box">
+                        <div class="macro-lbl">Carbs</div>
+                        <div class="macro-val"><span id="valCarb">0</span><span style="color:var(--muted); font-weight:600; font-size:0.72rem;"> / <span id="goalCarb">0</span>g</span></div>
+                        <div class="bar-track"><div class="bar-fill bar-carb" id="barCarb"></div></div>
+                    </div>
+                    <div class="macro-box">
+                        <div class="macro-lbl">Fat</div>
+                        <div class="macro-val"><span id="valFat">0</span><span style="color:var(--muted); font-weight:600; font-size:0.72rem;"> / <span id="goalFat">0</span>g</span></div>
+                        <div class="bar-track"><div class="bar-fill bar-fat" id="barFat"></div></div>
+                    </div>
                 </div>
             </div>
 
-            <div class="sec-header"><h2>Eaten</h2><span class="sec-link" id="btnEatenMore">More &rsaquo;</span></div>
+            <!-- INSTANT QUICK-ACTION STRIP -->
+            <div class="quick-strip">
+                <button type="button" id="qsScan" class="qs-btn primary-qs"><div class="qs-ico">📷</div><span>AI Scan</span></button>
+                <button type="button" id="qsManual" class="qs-btn"><div class="qs-ico">✍️</div><span>Manual Add</span></button>
+                <button type="button" id="qsSearch" class="qs-btn"><div class="qs-ico">🔍</div><span>AI Search</span></button>
+            </div>
+
+            <!-- MEALS -->
+            <div class="sec-header"><h2>Today's Fuel</h2><span class="sec-link" id="btnEatenMore">+ Log &rsaquo;</span></div>
             <div id="emptyEatenCard" class="eaten-banner">
-                <svg width="72" height="62" viewBox="0 0 80 70" style="margin-bottom:0.6rem; position:relative; z-index:2;">
-                    <path d="M40 16 C32 10, 16 14, 16 32 C16 48, 30 56, 40 54 C50 56, 64 48, 64 32 C64 14, 48 10, 40 16 Z" fill="#fca5a5" stroke="#09090b" stroke-width="2.5"/>
-                    <path d="M40 16 C42 8, 49 6, 52 10 C48 14, 43 15, 40 16 Z" fill="#ffffff" stroke="#09090b" stroke-width="2"/>
-                    <path d="M29 30 Q32 33 35 30" fill="none" stroke="#09090b" stroke-width="2.2" stroke-linecap="round"/>
-                    <path d="M45 30 Q48 33 51 30" fill="none" stroke="#09090b" stroke-width="2.2" stroke-linecap="round"/>
-                    <path d="M36 37 Q40 41 44 37" fill="none" stroke="#09090b" stroke-width="2.2" stroke-linecap="round"/>
-                    <path d="M26 44 Q40 54 54 44 Z" fill="#ffffff" stroke="#09090b" stroke-width="2.2"/>
-                </svg>
-                <div style="font-size:1.08rem; font-weight:800; margin-bottom:1rem; position:relative; z-index:2;">Log your first meal of the day</div>
-                <button type="button" id="btnLogNow" class="btn-log-now">Log Now</button>
+                <div style="width:54px; height:54px; margin:0 auto 0.7rem; border-radius:18px; background:rgba(255,46,67,0.18); border:1px solid rgba(255,46,67,0.4); display:flex; align-items:center; justify-content:center; font-size:1.6rem;">🍽️</div>
+                <div class="brand-font" style="font-size:1.12rem; font-weight:800;">No meals logged yet</div>
+                <div style="font-size:0.78rem; color:var(--muted); margin-top:0.2rem;">Snap a photo of your plate or add your meal in seconds.</div>
+                <div class="eaten-cta-row">
+                    <button type="button" id="btnLogNow" class="btn-primary" style="padding:0.82rem; font-size:0.86rem;">+ Log Meal</button>
+                    <button type="button" id="btnScanEmpty" class="btn-dark-pill">📷 Scan Plate</button>
+                </div>
             </div>
             <div id="filledEatenCard" class="panel" style="display:none;"><div id="mealsContainer"></div><button type="button" id="btnLogAnother" class="btn-soft-red">+ Log Another Meal</button></div>
 
-            <div class="sec-header"><h2>Burned</h2><span class="sec-link" id="btnBurnMore">More &rsaquo;</span></div>
+            <!-- BURNED / ACTIVITY -->
+            <div class="sec-header"><h2>Activity &amp; Burn</h2><span class="sec-link" id="btnBurnMore">Custom &rsaquo;</span></div>
             <div class="panel">
-                <div style="font-size:0.75rem; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:0.04em;">Calories Burned</div>
-                <div style="font-size:1.65rem; font-weight:900; margin:0.15rem 0 0.85rem; padding-bottom:0.85rem; border-bottom:1px solid var(--border);"><span id="valBurnedCard">0</span> <span style="font-size:0.9rem; font-weight:700; color:var(--muted);">kcal</span></div>
-                <div style="display:flex; align-items:center; gap:0.85rem;">
-                    <div style="width:44px; height:44px; border-radius:14px; background:var(--red-soft); border:1px solid rgba(239,68,68,0.3); display:flex; align-items:center; justify-content:center; font-size:1.3rem; flex-shrink:0;">🏃</div>
-                    <div style="flex:1;">
-                        <div style="font-size:0.74rem; color:var(--muted); font-weight:600;">Walk / Workout</div>
-                        <div style="display:flex; justify-content:space-between; align-items:baseline; margin:0.15rem 0 0.38rem;"><strong style="font-size:0.92rem;" id="lblWorkoutText">0 kcal burned</strong><span style="font-size:0.72rem; color:var(--muted);">Goal: 400 kcal</span></div>
-                        <div class="bar-track"><div class="bar-fill" id="barBurn"></div></div>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.8rem;">
+                    <div>
+                        <div style="font-size:0.7rem; color:var(--muted); font-weight:700; text-transform:uppercase; letter-spacing:0.05em;">Active Burn</div>
+                        <div class="display-num" style="font-size:1.75rem; font-weight:900; margin-top:0.1rem;"><span id="valBurnedCard">0</span> <span style="font-size:0.86rem; color:var(--muted); font-weight:700;">kcal</span></div>
                     </div>
+                    <div style="width:46px; height:46px; border-radius:15px; background:var(--red-soft); border:1px solid rgba(255,46,67,0.35); display:flex; align-items:center; justify-content:center; font-size:1.35rem;">🔥</div>
                 </div>
-                <button type="button" id="btnAddWorkout" class="btn-soft-red">+ Add Workout</button>
+                <div style="display:flex; justify-content:space-between; font-size:0.74rem; color:var(--muted); margin-bottom:0.35rem;">
+                    <span id="lblWorkoutText">0 kcal burned</span><span>Daily Goal: 400 kcal</span>
+                </div>
+                <div class="bar-track"><div class="bar-fill bar-prot" id="barBurn"></div></div>
+                <div class="wk-chips">
+                    <button type="button" class="wk-chip" data-burn="150">+150 Walk</button>
+                    <button type="button" class="wk-chip" data-burn="300">+300 Gym</button>
+                    <button type="button" class="wk-chip" id="btnAddWorkout" style="color:#fda4af; border-color:rgba(255,46,67,0.35);">+ Custom</button>
+                </div>
             </div>
 
-            <div class="sec-header"><h2>Water</h2><span class="sec-link" id="btnFillWater">Fill All &rsaquo;</span></div>
+            <!-- HYDRATION -->
+            <div class="sec-header"><h2>Hydration</h2><span class="sec-link" id="btnFillWater">Fill 64 oz &rsaquo;</span></div>
             <div class="panel">
-                <div style="font-size:0.75rem; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:0.04em;">Today's Intake</div>
-                <div style="font-size:1.65rem; font-weight:900; margin-top:0.15rem;"><span id="valWaterOz">0</span> <span style="font-size:0.9rem; font-weight:700; color:var(--muted);">fl oz</span></div>
+                <div style="display:flex; justify-content:space-between; align-items:baseline;">
+                    <div>
+                        <div style="font-size:0.7rem; color:var(--muted); font-weight:700; text-transform:uppercase; letter-spacing:0.05em;">Water Intake</div>
+                        <div class="display-num" style="font-size:1.7rem; font-weight:900; margin-top:0.1rem;"><span id="valWaterOz">0</span> <span style="font-size:0.86rem; color:var(--muted); font-weight:700;">/ 64 fl oz</span></div>
+                    </div>
+                    <span style="font-size:0.74rem; color:#fda4af; font-weight:700;" id="lblWaterCups">0 / 8 cups</span>
+                </div>
                 <div class="water-cups" id="waterCupsBox"></div>
-                <div style="border-top:1px solid var(--border); padding-top:0.7rem; font-size:0.78rem; color:var(--muted);">Daily Goal: <strong style="color:#fff;">64 fl oz</strong> (8 cups)</div>
             </div>
 
-            <div class="sec-header"><h2>Weight</h2><span class="sec-link" id="btnWeightMore">Edit &rsaquo;</span></div>
+            <!-- WEIGHT & ROADMAP -->
+            <div class="sec-header"><h2>Physique Roadmap</h2><span class="sec-link" id="btnWeightMore">Edit &rsaquo;</span></div>
             <div class="panel">
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; padding-bottom:0.9rem; border-bottom:1px solid var(--border);">
-                    <div><div style="font-size:0.75rem; color:var(--muted); font-weight:600; text-transform:uppercase;">Current Weight</div><div style="font-size:1.7rem; font-weight:900; margin:0.1rem 0;"><span id="valCurWeight">0</span> <span style="font-size:0.9rem; font-weight:700; color:var(--muted);">kg</span></div><div style="font-size:0.76rem; color:var(--muted);">BMI: <strong style="color:#fff;" id="valBmiSmall">0</strong></div></div>
-                    <button type="button" id="btnUpdateWeight" class="btn-update-wt">+ Update Weight</button>
+                    <div>
+                        <div style="font-size:0.7rem; color:var(--muted); font-weight:700; text-transform:uppercase; letter-spacing:0.05em;">Current Weight</div>
+                        <div class="display-num" style="font-size:1.8rem; font-weight:900; margin:0.1rem 0;"><span id="valCurWeight">0</span> <span style="font-size:0.88rem; color:var(--muted); font-weight:700;">kg</span></div>
+                        <div style="font-size:0.75rem; color:var(--muted);">BMI: <strong style="color:#fff;" id="valBmiSmall">0</strong></div>
+                    </div>
+                    <button type="button" id="btnUpdateWeight" class="btn-update-wt">+ Update</button>
                 </div>
                 <div style="display:flex; justify-content:space-between; align-items:center; padding-top:0.85rem; font-size:0.82rem;">
                     <span style="color:var(--muted);">Goal: <strong style="color:#fff;" id="valGoalWeight">0 kg</strong></span>
-                    <span style="color:var(--muted);"><span id="lblGainLose">Weight to Gain</span>: <strong style="color:#fff;" id="valWeightDiff">0 kg</strong></span>
+                    <span style="color:var(--muted);"><span id="lblGainLose">To Gain</span>: <strong style="color:var(--red);" id="valWeightDiff">0 kg</strong></span>
                 </div>
                 <div class="cal-box">
-                    <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.76rem;"><span>📅 Target: <strong style="color:#fff;" id="lblTargetDate">--</strong></span><span style="color:var(--red); font-weight:800;" id="lblDaysLeft">0 days left</span></div>
+                    <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75rem;">
+                        <span>📅 Target: <strong style="color:#fff;" id="lblTargetDate">--</strong></span>
+                        <span style="color:var(--red); font-weight:800;" id="lblDaysLeft">0 days left</span>
+                    </div>
                     <div class="cal-grid" id="targetCalGrid"></div>
                 </div>
             </div>
 
-            <div class="sec-header"><h2>Mood</h2><span class="sec-link" id="lblMoodStatus">Select mood</span></div>
-            <div class="panel" style="text-align:center;">
-                <div style="font-size:0.92rem; font-weight:700; margin-bottom:0.8rem;">How are you feeling right now?</div>
+            <!-- MOOD -->
+            <div class="sec-header"><h2>Energy &amp; Mood</h2><span class="sec-link" id="lblMoodStatus">Check in</span></div>
+            <div class="panel">
                 <div class="mood-list" id="moodList">
-                    <div class="mood-btn" data-mood="Energized 🔥">🔥</div>
-                    <div class="mood-btn" data-mood="Great 😊">😊</div>
-                    <div class="mood-btn" data-mood="Neutral 😐">😐</div>
-                    <div class="mood-btn" data-mood="Tired 😴">😴</div>
+                    <div class="mood-btn" data-mood="Energized 🔥"><span>🔥</span><span>Peak</span></div>
+                    <div class="mood-btn" data-mood="Great 😊"><span>😊</span><span>Great</span></div>
+                    <div class="mood-btn" data-mood="Neutral 😐"><span>😐</span><span>Okay</span></div>
+                    <div class="mood-btn" data-mood="Tired 😴"><span>😴</span><span>Low</span></div>
                 </div>
-                <button type="button" id="btnLogMood" class="btn-soft-red" style="margin-top:0.2rem;">+ Log Feeling</button>
+                <button type="button" id="btnLogMood" class="btn-soft-red" style="margin-top:0.1rem;">+ Save Check-In</button>
             </div>
 
             <div class="footer-credit">
@@ -1027,6 +1388,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         </div>
     </main>
 
+    <!-- ==================== HISTORY PAGE ==================== -->
     <section id="pageHistory" class="page">
         <div class="main-wrap">
             <div class="sec-header" style="margin-top:0.25rem;"><h2>Progress &amp; History</h2><span class="sec-link" id="btnResetAll" style="color:var(--red);">Reset All</span></div>
@@ -1035,6 +1397,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         </div>
     </section>
 
+    <!-- ==================== FLOATING GLASS DOCK ==================== -->
     <nav class="bottom-bar">
         <a href="javascript:void(0)" class="tab-link active" id="navTracker"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg><span>Tracker</span></a>
         <a href="javascript:void(0)" class="tab-link" id="navFasting"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg><span>Workout</span></a>
@@ -1043,13 +1406,14 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         <a href="javascript:void(0)" class="tab-link" id="navProgress"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="10"></circle><path d="M8 14s1.5 2 4 2 4-2 4-2"></path></svg><span>Progress</span></a>
     </nav>
 
+    <!-- ==================== FOOD LOGGER SHEET ==================== -->
     <div class="overlay" id="foodOverlay">
         <div class="sheet">
-            <div style="width:42px; height:4px; background:rgba(255,255,255,0.18); border-radius:4px; margin:0 auto 1rem;"></div>
+            <div style="width:42px; height:4px; background:rgba(255,255,255,0.2); border-radius:4px; margin:0 auto 1rem;"></div>
             <div class="search-bar">
                 <span style="color:var(--muted);">🔍</span>
                 <input type="text" id="foodSearch" placeholder="Search any food &amp; press Enter (e.g. Rajma Chawal)...">
-                <button type="button" id="btnSearchGo" style="background:var(--red); color:#fff; border:none; border-radius:999px; padding:0.38rem 0.78rem; font-size:0.74rem; font-weight:800; cursor:pointer; flex-shrink:0;">AI Find</button>
+                <button type="button" id="btnSearchGo" style="background:linear-gradient(135deg,var(--red),var(--red-2)); color:#fff; border:none; border-radius:999px; padding:0.4rem 0.8rem; font-size:0.74rem; font-weight:800; cursor:pointer; flex-shrink:0;">AI Find</button>
                 <button type="button" id="btnClearSearch" style="display:none; background:none; border:none; color:var(--muted); font-size:1.2rem; cursor:pointer;">&times;</button>
             </div>
             <div class="tabs-row">
@@ -1068,9 +1432,10 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         </div>
     </div>
 
+    <!-- ==================== UNIVERSAL MODAL ==================== -->
     <div class="overlay" id="mainOverlay">
         <div class="sheet">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.85rem;"><h3 id="modalHeadTitle" style="font-size:1.1rem; font-weight:800;">PSH Diet</h3><button type="button" id="btnCloseModal" style="background:none; border:none; color:#fff; font-size:1.6rem; cursor:pointer; padding:0 0.4rem;">&times;</button></div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.85rem;"><h3 id="modalHeadTitle" style="font-size:1.15rem; font-weight:800;">PSH Diet</h3><button type="button" id="btnCloseModal" style="background:none; border:none; color:#fff; font-size:1.6rem; cursor:pointer; padding:0 0.4rem;">&times;</button></div>
             <div class="loader" id="modalSpinner"></div>
             <div id="modalContent"></div>
         </div>
@@ -1183,7 +1548,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
                     var d = new Date(sunday);
                     d.setDate(sunday.getDate() + i);
                     var key = d.toISOString().split('T')[0];
-                    html += '<div class="day-item ' + (key === activeDate ? 'active' : '') + '" data-date="' + key + '"><span class="d-name">' + names[d.getDay()] + '</span><div class="d-num">' + d.getDate() + '</div></div>';
+                    var hasLog = historyData[key] && historyData[key].meals && historyData[key].meals.length > 0;
+                    html += '<div class="day-item ' + (key === activeDate ? 'active' : '') + (hasLog ? ' has-log' : '') + '" data-date="' + key + '"><span class="d-name">' + names[d.getDay()] + '</span><div class="d-num">' + d.getDate() + '</div><div class="day-dot"></div></div>';
                 }
                 bar.innerHTML = html;
             }
@@ -1196,29 +1562,41 @@ HTML_TEMPLATE = """<!DOCTYPE html>
                 renderDashboard();
             });
 
+            function updateSetupPreviews() {
+                var h = Number(document.getElementById('inpHeight').value);
+                var w = Number(document.getElementById('inpWeight').value);
+                var gw = Number(document.getElementById('inpGoalWeight').value) || w;
+                if (h > 80 && w > 20) {
+                    var bmiVal = w / ((h / 100) * (h / 100));
+                    var bmi = bmiVal.toFixed(1);
+                    var st = bmiVal < 18.5 ? 'Underweight' : bmiVal < 25 ? 'Healthy Weight' : bmiVal < 30 ? 'Overweight' : 'Obese';
+                    document.getElementById('bmiBox').style.display = 'block';
+                    document.getElementById('bmiPreviewVal').innerText = bmi;
+                    document.getElementById('bmiPreviewStatus').innerText = st;
+                    var pinPct = Math.max(4, Math.min(96, ((bmiVal - 15) / 20) * 100));
+                    document.getElementById('bmiPin').style.left = pinPct + '%';
+
+                    var cal = Math.max(1200, Math.round(w * 32) + (goalMode === 'bulk' ? 450 : goalMode === 'cut' ? -450 : 0));
+                    var prot = Math.round((gw || w) * 2.0);
+                    document.getElementById('livePlanPreview').style.display = 'grid';
+                    document.getElementById('lpCal').innerText = cal;
+                    document.getElementById('lpProt').innerText = prot;
+                }
+            }
+
             function setModeUI(m) {
                 goalMode = m;
                 document.querySelectorAll('.mode-opt').forEach(function(el) {
                     el.classList.toggle('active', el.dataset.mode === m);
                 });
+                updateSetupPreviews();
             }
             document.querySelectorAll('.mode-opt').forEach(function(el) {
                 el.addEventListener('click', function() { setModeUI(el.dataset.mode); });
             });
-
-            function updateBmiPreview() {
-                var h = Number(document.getElementById('inpHeight').value);
-                var w = Number(document.getElementById('inpWeight').value);
-                if (h > 80 && w > 20) {
-                    var bmi = (w / ((h / 100) * (h / 100))).toFixed(1);
-                    var st = bmi < 18.5 ? 'Underweight' : bmi < 25 ? 'Healthy Weight' : bmi < 30 ? 'Overweight' : 'Obese';
-                    document.getElementById('bmiBox').style.display = 'block';
-                    document.getElementById('bmiPreviewVal').innerText = bmi;
-                    document.getElementById('bmiPreviewStatus').innerText = st;
-                }
-            }
-            document.getElementById('inpHeight').addEventListener('input', updateBmiPreview);
-            document.getElementById('inpWeight').addEventListener('input', updateBmiPreview);
+            ['inpHeight', 'inpWeight', 'inpGoalWeight'].forEach(function(id) {
+                document.getElementById(id).addEventListener('input', updateSetupPreviews);
+            });
 
             function openSetup(prefill) {
                 var def = new Date();
@@ -1230,7 +1608,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
                     document.getElementById('inpWeight').value = prefill.weight || '';
                     document.getElementById('inpGoalWeight').value = prefill.goalWeight || '';
                     setModeUI(prefill.goalMode || 'bulk');
-                    updateBmiPreview();
+                    updateSetupPreviews();
                 }
                 document.getElementById('setupScreen').style.display = 'block';
             }
@@ -1288,7 +1666,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
                 document.getElementById('lblGreeting').innerText = 'Hi, ' + (profile.name || 'Athlete');
                 document.getElementById('lblMode').innerText = (profile.goalMode || 'BULK').toUpperCase();
                 document.getElementById('lblStreak').innerText = Object.keys(historyData).length;
-                document.getElementById('lblMoodStatus').innerText = day.mood || 'Select mood';
+                document.getElementById('lblMoodStatus').innerText = day.mood || 'Check in';
                 document.querySelectorAll('.mood-btn').forEach(function(b) {
                     b.classList.toggle('selected', b.dataset.mood === day.mood);
                 });
@@ -1304,6 +1682,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 
                 var totalBudget = profile.goalCal + day.burned;
                 var remaining = Math.max(0, totalBudget - eaten);
+                var pctDone = Math.min(999, Math.round((eaten / Math.max(1, totalBudget)) * 100));
+                document.getElementById('lblPctDone').innerText = pctDone + '% of goal';
                 document.getElementById('valEaten').innerText = Math.round(eaten);
                 document.getElementById('valBurned').innerText = day.burned;
                 document.getElementById('valBurnedCard').innerText = day.burned;
@@ -1336,13 +1716,14 @@ HTML_TEMPLATE = """<!DOCTYPE html>
                         var bProt = Number(m.baseProt !== undefined ? m.baseProt : m.protein) || 0;
                         var bCarb = Number(m.baseCarb !== undefined ? m.baseCarb : m.carbs) || 0;
                         var bFat = Number(m.baseFat !== undefined ? m.baseFat : m.fats) || 0;
-                        return '<div class="meal-item"><div style="flex:1; min-width:0;"><div class="meal-title">' + m.name + '</div><div class="meal-sub">P: ' + (Math.round(bProt*q*10)/10) + 'g • C: ' + (Math.round(bCarb*q*10)/10) + 'g • F: ' + (Math.round(bFat*q*10)/10) + 'g</div><div class="stepper-box"><button type="button" class="step-btn" data-action="dec" data-idx="' + idx + '">−</button><span style="font-size:0.8rem; font-weight:800; min-width:34px; text-align:center;">' + q + 'x</span><button type="button" class="step-btn" data-action="inc" data-idx="' + idx + '">+</button></div></div><div style="display:flex; align-items:center; gap:0.55rem; flex-shrink:0;"><strong style="color:var(--red); font-size:0.94rem;">' + Math.round(bCal*q) + ' kcal</strong><button type="button" class="remove-btn" data-action="del" data-idx="' + idx + '">&times;</button></div></div>';
+                        return '<div class="meal-item"><div style="flex:1; min-width:0;"><div class="meal-title">' + m.name + '</div><div class="macro-pills"><span class="m-pill p">P ' + (Math.round(bProt*q*10)/10) + 'g</span><span class="m-pill">C ' + (Math.round(bCarb*q*10)/10) + 'g</span><span class="m-pill">F ' + (Math.round(bFat*q*10)/10) + 'g</span></div><div class="stepper-box"><button type="button" class="step-btn" data-action="dec" data-idx="' + idx + '">−</button><span style="font-size:0.8rem; font-weight:800; min-width:34px; text-align:center;">' + q + 'x</span><button type="button" class="step-btn" data-action="inc" data-idx="' + idx + '">+</button></div></div><div style="display:flex; align-items:center; gap:0.55rem; flex-shrink:0;"><strong class="display-num" style="color:var(--red); font-size:1rem;">' + Math.round(bCal*q) + ' <span style="font-size:0.7rem; color:var(--muted);">kcal</span></strong><button type="button" class="remove-btn" data-action="del" data-idx="' + idx + '">&times;</button></div></div>';
                     }).join('');
                 }
 
                 document.getElementById('lblWorkoutText').innerText = day.burned + ' kcal burned';
                 document.getElementById('barBurn').style.width = Math.min(100, (day.burned / 400) * 100) + '%';
                 document.getElementById('valWaterOz').innerText = day.waterCups * 8;
+                document.getElementById('lblWaterCups').innerText = day.waterCups + ' / 8 cups';
                 var cupsHtml = '';
                 for (var i = 0; i < 8; i++) {
                     cupsHtml += '<div class="cup ' + (i < day.waterCups ? 'active' : '') + '" data-cup="' + (i+1) + '">' + (i === day.waterCups ? '+' : '') + '</div>';
@@ -1352,9 +1733,10 @@ HTML_TEMPLATE = """<!DOCTYPE html>
                 document.getElementById('valCurWeight').innerText = profile.weight;
                 document.getElementById('valGoalWeight').innerText = profile.goalWeight + ' kg';
                 document.getElementById('valBmiSmall').innerText = profile.bmi;
-                document.getElementById('lblGainLose').innerText = profile.goalWeight >= profile.weight ? 'Weight to Gain' : 'Weight to Lose';
+                document.getElementById('lblGainLose').innerText = profile.goalWeight >= profile.weight ? 'To Gain' : 'To Lose';
                 document.getElementById('valWeightDiff').innerText = Math.abs(profile.goalWeight - profile.weight).toFixed(1) + ' kg';
                 renderCalendar();
+                renderWeekBar();
             }
 
             document.getElementById('mealsContainer').addEventListener('click', function(e) {
@@ -1384,6 +1766,14 @@ HTML_TEMPLATE = """<!DOCTYPE html>
                     toast('Updated to ' + nextQty + 'x');
                 }
                 persist(); renderDashboard();
+            });
+
+            document.querySelectorAll('.wk-chip[data-burn]').forEach(function(btn) {
+                btn.addEventListener('click', function() {
+                    var b = Number(btn.dataset.burn);
+                    historyData[activeDate].burned += b;
+                    persist(); renderDashboard(); toast('+' + b + ' kcal burned!');
+                });
             });
 
             document.getElementById('waterCupsBox').addEventListener('click', function(e) {
@@ -1420,6 +1810,10 @@ HTML_TEMPLATE = """<!DOCTYPE html>
             document.getElementById('navRecipes').addEventListener('click', function() { openFoodSheet('forYou'); });
             document.getElementById('navFasting').addEventListener('click', openWorkoutSheet);
             document.getElementById('fabCamera').addEventListener('click', triggerCameraPicker);
+            document.getElementById('qsScan').addEventListener('click', triggerCameraPicker);
+            document.getElementById('btnScanEmpty').addEventListener('click', triggerCameraPicker);
+            document.getElementById('qsManual').addEventListener('click', function() { openFoodSheet('manual'); });
+            document.getElementById('qsSearch').addEventListener('click', function() { openFoodSheet('forYou'); setTimeout(function() { document.getElementById('foodSearch').focus(); }, 180); });
             ['btnModeBadge', 'btnEditGoal', 'btnUpdateWeight', 'btnWeightMore'].forEach(function(id) {
                 document.getElementById(id).addEventListener('click', function() { openSetup(profile); });
             });
@@ -1449,7 +1843,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
                     '<p style="font-size:0.74rem; color:var(--muted); margin-bottom:0.8rem;">Type any food name &amp; macros (or tap AI Fill) and adjust quantity.</p>' +
                     '<div style="display:flex; gap:0.45rem; margin-bottom:0.6rem;">' +
                         '<input type="text" id="qlName" class="field-inp" value="' + (defaultName || '') + '" placeholder="Food Name (e.g. Paneer Tikka, Dal)" style="margin-bottom:0; flex:1;">' +
-                        '<button type="button" id="btnAiFillManual" style="background:var(--red-soft); border:1px solid rgba(239,68,68,0.4); color:#fca5a5; padding:0 0.78rem; border-radius:12px; font-size:0.76rem; font-weight:800; cursor:pointer; white-space:nowrap;">✦ AI Fill</button>' +
+                        '<button type="button" id="btnAiFillManual" style="background:var(--red-soft); border:1px solid rgba(255,46,67,0.4); color:#fda4af; padding:0 0.78rem; border-radius:13px; font-size:0.76rem; font-weight:800; cursor:pointer; white-space:nowrap;">✦ AI Fill</button>' +
                     '</div>' +
                     '<div style="display:grid; grid-template-columns:1fr 1fr; gap:0.55rem; margin-top:0.6rem;">' +
                         '<input type="number" id="qlCal" class="field-inp" placeholder="Calories per 1x" style="margin-bottom:0.5rem;">' +
@@ -1457,7 +1851,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
                         '<input type="number" id="qlCarb" class="field-inp" placeholder="Carbs (g)" style="margin-bottom:0.5rem;">' +
                         '<input type="number" id="qlFat" class="field-inp" placeholder="Fats (g)" style="margin-bottom:0.5rem;">' +
                     '</div>' +
-                    '<div style="display:flex; align-items:center; justify-content:space-between; background:rgba(0,0,0,0.4); border:1px solid var(--border); padding:0.55rem 0.8rem; border-radius:13px; margin:0.55rem 0 0.85rem;">' +
+                    '<div style="display:flex; align-items:center; justify-content:space-between; background:rgba(5,5,8,0.6); border:1px solid var(--border); padding:0.55rem 0.8rem; border-radius:13px; margin:0.55rem 0 0.85rem;">' +
                         '<span style="font-size:0.82rem; color:var(--muted); font-weight:700;">Quantity:</span>' +
                         '<div class="stepper-box" style="margin-top:0;">' +
                             '<button type="button" class="step-btn" id="manQtyDec">−</button>' +
@@ -1558,7 +1952,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
                 var area = document.getElementById('sheetListArea');
                 var html = '';
                 if (query.trim().length > 0) {
-                    html += '<div class="preset-card" style="border-color:rgba(239,68,68,0.45); background:rgba(239,68,68,0.1);" id="aiSearchRow"><div><div style="font-weight:800; font-size:0.88rem;">✦ AI Find Any Food: "' + query + '"</div><div style="font-size:0.73rem; color:var(--muted);">Look up nutrition &amp; adjust quantity</div></div><button type="button" class="add-circle" style="background:var(--red); color:#fff;">&rarr;</button></div>';
+                    html += '<div class="preset-card" style="border-color:rgba(255,46,67,0.45); background:rgba(255,46,67,0.1);" id="aiSearchRow"><div><div style="font-weight:800; font-size:0.88rem;">✦ AI Find Any Food: "' + query + '"</div><div style="font-size:0.73rem; color:var(--muted);">Look up nutrition &amp; adjust quantity</div></div><button type="button" class="add-circle" style="background:var(--red); color:#fff;">&rarr;</button></div>';
                 }
                 if (list.length === 0 && query.trim().length > 0) {
                     html += '<p style="text-align:center; color:var(--muted); font-size:0.8rem; padding:0.5rem 0;">Not in saved list — tap <strong>AI Find</strong> above to look up "' + query + '".</p>';
@@ -1643,7 +2037,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
                     return '<div style="background:rgba(255,255,255,0.04); border:1px solid var(--border); border-radius:16px; padding:0.9rem; margin-bottom:0.65rem;"><div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.5rem;"><div><div style="font-weight:800; font-size:0.92rem;">' + it.name + '</div><div style="font-size:0.74rem; color:var(--muted); margin-top:0.15rem;"><strong style="color:var(--red);">' + c + ' kcal</strong> • P: ' + p + 'g • C: ' + cb + 'g • F: ' + f + 'g</div></div><div class="stepper-box" style="margin-top:0;"><button type="button" class="step-btn" data-pact="dec" data-pidx="' + idx + '">−</button><span style="font-size:0.82rem; font-weight:800; min-width:34px; text-align:center;">' + it.qty + 'x</span><button type="button" class="step-btn" data-pact="inc" data-pidx="' + idx + '">+</button></div></div></div>';
                 }).join('');
                 var body = document.getElementById('modalContent');
-                body.innerHTML = '<p style="font-size:0.76rem; color:var(--muted); margin-bottom:0.75rem;">Adjust each food quantity (− / +) before logging:</p><div id="pendingListWrap">' + rows + '</div><div style="display:grid; grid-template-columns:repeat(4,1fr); gap:0.5rem; text-align:center; background:rgba(239,68,68,0.08); border:1px solid rgba(239,68,68,0.3); padding:0.8rem; border-radius:14px; margin:0.85rem 0 1rem;"><div><div style="font-size:0.68rem; color:var(--muted);">Total Cal</div><strong>' + Math.round(tCal) + '</strong></div><div><div style="font-size:0.68rem; color:var(--muted);">Protein</div><strong style="color:var(--red);">' + (Math.round(tProt*10)/10) + 'g</strong></div><div><div style="font-size:0.68rem; color:var(--muted);">Carbs</div><strong>' + (Math.round(tCarb*10)/10) + 'g</strong></div><div><div style="font-size:0.68rem; color:var(--muted);">Fats</div><strong>' + (Math.round(tFat*10)/10) + 'g</strong></div></div><button type="button" id="btnConfirmPending" class="btn-primary">+ Log ' + pendingItems.length + ' Item' + (pendingItems.length > 1 ? 's' : '') + ' (' + Math.round(tCal) + ' kcal)</button>';
+                body.innerHTML = '<p style="font-size:0.76rem; color:var(--muted); margin-bottom:0.75rem;">Adjust each food quantity (− / +) before logging:</p><div id="pendingListWrap">' + rows + '</div><div style="display:grid; grid-template-columns:repeat(4,1fr); gap:0.5rem; text-align:center; background:rgba(255,46,67,0.08); border:1px solid rgba(255,46,67,0.3); padding:0.8rem; border-radius:14px; margin:0.85rem 0 1rem;"><div><div style="font-size:0.68rem; color:var(--muted);">Total Cal</div><strong>' + Math.round(tCal) + '</strong></div><div><div style="font-size:0.68rem; color:var(--muted);">Protein</div><strong style="color:var(--red);">' + (Math.round(tProt*10)/10) + 'g</strong></div><div><div style="font-size:0.68rem; color:var(--muted);">Carbs</div><strong>' + (Math.round(tCarb*10)/10) + 'g</strong></div><div><div style="font-size:0.68rem; color:var(--muted);">Fats</div><strong>' + (Math.round(tFat*10)/10) + 'g</strong></div></div><button type="button" id="btnConfirmPending" class="btn-primary">+ Log ' + pendingItems.length + ' Item' + (pendingItems.length > 1 ? 's' : '') + ' (' + Math.round(tCal) + ' kcal)</button>';
                 document.getElementById('pendingListWrap').addEventListener('click', function(e) {
                     var btn = e.target.closest('[data-pact]'); if (!btn) return;
                     var idx = Number(btn.dataset.pidx), next = Math.round((pendingItems[idx].qty + (btn.dataset.pact === 'inc' ? 0.5 : -0.5)) * 10) / 10;
@@ -1666,7 +2060,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
                         method: 'POST', headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ text: text })
                     }, function() {
-                        document.getElementById('modalContent').innerHTML = '<p style="text-align:center; font-size:0.8rem; color:#fca5a5;">Slow internet connection — still looking up food...</p>';
+                        document.getElementById('modalContent').innerHTML = '<p style="text-align:center; font-size:0.8rem; color:#fda4af;">Slow internet connection — still looking up food...</p>';
                     });
                     var data = await res.json();
                     document.getElementById('modalSpinner').style.display = 'none';
@@ -1735,7 +2129,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
                         method: 'POST', headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ image: compressed.dataUrl })
                     }, function() {
-                        document.getElementById('modalContent').innerHTML = '<p style="text-align:center; font-size:0.82rem; color:#fca5a5;">⚠️ Slow internet connection — AI is identifying your food, please wait...</p>';
+                        document.getElementById('modalContent').innerHTML = '<p style="text-align:center; font-size:0.82rem; color:#fda4af;">⚠️ Slow internet connection — AI is identifying your food, please wait...</p>';
                     }).then(async function(res) {
                         var raw = await res.text();
                         document.getElementById('modalSpinner').style.display = 'none';
@@ -1832,7 +2226,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
                     var cl = profile ? profile.goalCal : 0;
                     chatHistory.push({ role: 'ai', text: 'Hey **' + nm + '**! Your **' + md + '** target is **' + cl + ' kcal/day**. Ask me what to eat next to hit your remaining protein and calories.' });
                 }
-                document.getElementById('modalContent').innerHTML = '<div class="coach-banner"><div class="coach-icon">✦</div><div><div style="font-weight:800; font-size:0.92rem;">PSH AI Nutritionist</div><div style="font-size:0.74rem; color:#fca5a5;">● Online • Synced with today\'s macros</div></div></div><div class="chat-box" id="chatStream"></div><div class="chips-scroll" id="coachChips"><button type="button" class="chip-btn" data-q="How am I doing on my macros today?">📊 Check my macros</button><button type="button" class="chip-btn" data-q="Suggest a high-protein meal for my remaining calories">🍗 High-protein meal</button><button type="button" class="chip-btn" data-q="Am I on track for my goal weight date?">📅 Goal weight pace</button></div><div style="display:flex; gap:0.5rem;"><input type="text" id="coachInp" placeholder="Ask your AI Coach..." style="flex:1; background:rgba(0,0,0,0.45); border:1px solid var(--border); color:#fff; padding:0.78rem 1rem; border-radius:999px; outline:none; font-size:0.88rem;"><button type="button" id="btnSendCoach" style="background:linear-gradient(135deg,#ef4444,#b91c1c); color:#fff; border:none; padding:0 1.25rem; border-radius:999px; font-weight:800; cursor:pointer;">Send</button></div>';
+                document.getElementById('modalContent').innerHTML = '<div class="coach-banner"><div class="coach-icon">✦</div><div><div style="font-weight:800; font-size:0.92rem;">PSH AI Nutritionist</div><div style="font-size:0.74rem; color:#fda4af;">● Online • Synced with today\'s macros</div></div></div><div class="chat-box" id="chatStream"></div><div class="chips-scroll" id="coachChips"><button type="button" class="chip-btn" data-q="How am I doing on my macros today?">📊 Check my macros</button><button type="button" class="chip-btn" data-q="Suggest a high-protein meal for my remaining calories">🍗 High-protein meal</button><button type="button" class="chip-btn" data-q="Am I on track for my goal weight date?">📅 Goal weight pace</button></div><div style="display:flex; gap:0.5rem;"><input type="text" id="coachInp" placeholder="Ask your AI Coach..." style="flex:1; background:rgba(5,5,8,0.75); border:1px solid var(--border); color:#fff; padding:0.78rem 1rem; border-radius:999px; outline:none; font-size:0.88rem;"><button type="button" id="btnSendCoach" style="background:linear-gradient(135deg,var(--red),var(--red-2)); color:#fff; border:none; padding:0 1.25rem; border-radius:999px; font-weight:800; cursor:pointer;">Send</button></div>';
                 drawChat();
                 document.getElementById('coachChips').addEventListener('click', function(e) {
                     var c = e.target.closest('[data-q]'); if (c) sendChat(c.dataset.q);
@@ -1860,8 +2254,8 @@ def manifest():
         "short_name": "PSH Diet",
         "start_url": "/",
         "display": "standalone",
-        "background_color": "#070709",
-        "theme_color": "#ef4444",
+        "background_color": "#050507",
+        "theme_color": "#ff2e43",
         "icons": [
             {
                 "src": "https://cdn-icons-png.flaticon.com/512/2921/2921822.png",
