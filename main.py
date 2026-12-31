@@ -1,216 +1,17 @@
 import os
 import json
-import re
 import base64
 import logging
-import time
-import threading
-import sqlite3
-from contextlib import closing
-from functools import wraps
 from io import BytesIO
 from PIL import Image, ImageOps
-from flask import Flask, request, jsonify, make_response, session
-from werkzeug.middleware.proxy_fix import ProxyFix
-from werkzeug.security import generate_password_hash, check_password_hash
+from flask import Flask, request, jsonify
 from google import genai
 
 app = Flask(__name__)
-# Render sits behind one trusted reverse proxy. Only trust forwarded client IP
-# and scheme headers from that proxy; do not trust forwarded host headers.
-app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=0, x_port=0, x_prefix=0)
-# A stable SECRET_KEY and PostgreSQL DATABASE_URL must be configured in Render
-# before enabling persistent accounts. Guest tracking remains browser-local.
-_secret_key = os.environ.get('SECRET_KEY', '').strip()
-_database_url = os.environ.get('DATABASE_URL', '').strip()
-if _database_url and len(_secret_key) < 32:
-    raise RuntimeError('SECRET_KEY must be configured (at least 32 characters) when DATABASE_URL is enabled.')
-app.secret_key = _secret_key or None  # Guest mode can run without account sessions.
-app.config.update(
-    SESSION_COOKIE_HTTPONLY=True,
-    SESSION_COOKIE_SAMESITE='Lax',
-    SESSION_COOKIE_SECURE=os.environ.get('COOKIE_SECURE', 'true').lower() == 'true',
-    PERMANENT_SESSION_LIFETIME=60 * 60 * 24 * 30,
-    SESSION_REFRESH_EACH_REQUEST=False,
-)
-if _database_url.startswith('postgres://'):
-    _database_url = 'postgresql://' + _database_url[len('postgres://'):]
-_db_ready = False
-_db_init_lock = threading.Lock()
-
-class UserRecord:
-    def __init__(self, row):
-        self.id, self.username, self.display_name, self.password_hash, self.is_active = row
-    def public_dict(self):
-        return {'id': self.id, 'username': self.username, 'display_name': self.display_name}
-
-def db_connect(initialize_schema=False):
-    if not _database_url:
-        raise RuntimeError('DATABASE_URL is not configured')
-    if _database_url.startswith('sqlite:///'):
-        path = _database_url[len('sqlite:///'):]
-        conn = sqlite3.connect(path)
-        conn.execute('PRAGMA foreign_keys=ON')
-        return conn
-    if _database_url.startswith(('postgresql://', 'postgresql+psycopg://')):
-        import psycopg
-        from psycopg.rows import tuple_row
-        url = _database_url.replace('postgresql+psycopg://', 'postgresql://', 1)
-        conn = psycopg.connect(url, row_factory=tuple_row)
-        # Create the isolated schema only during database initialization. Every
-        # connection still selects it, but ordinary requests never run DDL.
-        try:
-            if initialize_schema:
-                conn.execute('CREATE SCHEMA IF NOT EXISTS pshdiet')
-            conn.execute('SET search_path TO pshdiet, public')
-        except Exception:
-            conn.close()
-            raise
-        return conn
-    raise RuntimeError('DATABASE_URL must use PostgreSQL or SQLite')
-
-def db_execute(conn, sql, params=()):
-    if isinstance(conn, sqlite3.Connection):
-        return conn.execute(sql.replace('%s', '?'), params)
-    return conn.execute(sql, params)
-
-def ensure_database():
-    global _db_ready
-    if not _database_url or _db_ready:
-        return
-    with _db_init_lock:
-        if _db_ready:
-            return
-        conn = db_connect(initialize_schema=True)
-        try:
-            if isinstance(conn, sqlite3.Connection):
-                db_execute(conn, '''CREATE TABLE IF NOT EXISTS users (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    username VARCHAR(24) NOT NULL UNIQUE,
-                    display_name VARCHAR(60) NOT NULL,
-                    password_hash VARCHAR(255) NOT NULL,
-                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    is_active BOOLEAN NOT NULL DEFAULT 1
-                )''')
-            else:
-                db_execute(conn, '''CREATE TABLE IF NOT EXISTS users (
-                    id BIGSERIAL PRIMARY KEY,
-                    username VARCHAR(24) NOT NULL UNIQUE,
-                    display_name VARCHAR(60) NOT NULL,
-                    password_hash VARCHAR(255) NOT NULL,
-                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    is_active BOOLEAN NOT NULL DEFAULT TRUE
-                )''')
-            db_execute(conn, '''CREATE TABLE IF NOT EXISTS auth_rate_limits (
-                rate_key VARCHAR(255) PRIMARY KEY,
-                window_start BIGINT NOT NULL,
-                hit_count INTEGER NOT NULL
-            )''')
-            conn.commit()
-            _db_ready = True
-        finally:
-            conn.close()
-
-@app.before_request
-def initialize_database_once():
-    if _database_url:
-        try:
-            ensure_database()
-        except Exception:
-            app.logger.exception('Database initialization failed')
-            if request.path.startswith('/api/auth/'):
-                return jsonify({'error': 'Account services are temporarily unavailable. Guest tracking remains available.'}), 503
-
-@app.before_request
-def protect_account_posts():
-    # Same-origin protection for account mutations. Honor Render's forwarded
-    # scheme when present, without trusting arbitrary forwarded host headers.
-    if request.path in {'/api/auth/register', '/api/auth/login', '/api/auth/logout'} and request.method == 'POST':
-        from urllib.parse import urlsplit
-        source = request.headers.get('Origin') or request.headers.get('Referer')
-        if not source:
-            return jsonify({'error': 'Request origin could not be verified.'}), 403
-        try:
-            parsed = urlsplit(source)
-            expected_host = (request.host or '').lower().rstrip('.')
-            supplied_host = (parsed.netloc or '').lower().rstrip('.')
-            if not parsed.hostname or supplied_host != expected_host:
-                return jsonify({'error': 'Cross-origin request blocked.'}), 403
-            forwarded_proto = request.headers.get('X-Forwarded-Proto', '').split(',')[0].strip().lower()
-            expected_scheme = forwarded_proto if forwarded_proto in {'http', 'https'} else request.scheme.lower()
-            if parsed.scheme.lower() != expected_scheme:
-                return jsonify({'error': 'Request origin scheme could not be verified.'}), 403
-            if parsed.username or parsed.password:
-                return jsonify({'error': 'Request origin could not be verified.'}), 403
-        except Exception:
-            return jsonify({'error': 'Request origin could not be verified.'}), 403
-
-app.config['MAX_CONTENT_LENGTH'] = 10 * 1024 * 1024  # hard cap for all incoming requests
-app.config['MAX_FORM_MEMORY_SIZE'] = 256 * 1024
 app.logger.setLevel(logging.INFO)
-_memory_rate_limits = {}
-_memory_rate_lock = threading.Lock()
-
-def rate_limit(max_requests, window_seconds=60, shared=False):
-    # Public/guest AI endpoints use a bounded per-worker in-memory limiter so
-    # they remain available even when optional account storage is unavailable.
-    # Account endpoints opt into the database-backed shared limiter.
-    def decorate(func):
-        @wraps(func)
-        def wrapped(*args, **kwargs):
-            now = int(time.time())
-            bucket = now - (now % window_seconds)
-            ip = request.remote_addr or 'unknown'
-            rate_key = f"{ip}:{request.endpoint or request.path}"
-
-            if not shared:
-                key = (rate_key, bucket)
-                with _memory_rate_lock:
-                    expired = [k for k in _memory_rate_limits if k[1] != bucket]
-                    for old_key in expired:
-                        _memory_rate_limits.pop(old_key, None)
-                    count = _memory_rate_limits.get(key, 0) + 1
-                    _memory_rate_limits[key] = count
-                    if len(_memory_rate_limits) > 10000:
-                        _memory_rate_limits.clear()
-                        _memory_rate_limits[key] = count
-            else:
-                if not _database_url:
-                    return jsonify({'error': 'Account protection is temporarily unavailable.'}), 503
-                conn = None
-                try:
-                    conn = db_connect()
-                    row = db_execute(conn, '''INSERT INTO auth_rate_limits (rate_key, window_start, hit_count)
-                        VALUES (%s, %s, 1)
-                        ON CONFLICT (rate_key) DO UPDATE SET
-                            window_start = excluded.window_start,
-                            hit_count = CASE
-                                WHEN auth_rate_limits.window_start = excluded.window_start
-                                THEN auth_rate_limits.hit_count + 1
-                                ELSE 1
-                            END
-                        RETURNING hit_count''', (rate_key, bucket)).fetchone()
-                    conn.commit()
-                    count = row[0]
-                except Exception:
-                    if conn is not None:
-                        conn.rollback()
-                    app.logger.exception('Authentication rate limiter failed')
-                    return jsonify({'error': 'Account protection is temporarily unavailable.'}), 503
-                finally:
-                    if conn is not None:
-                        conn.close()
-
-            if count > max_requests:
-                return jsonify({'error': 'Too many requests. Please wait before trying again.'}), 429
-            return func(*args, **kwargs)
-        return wrapped
-    return decorate
-
 AI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-3.5-flash-lite')
 
-# Keep one live Gemini client per worker. Creating short-lived clients for each
-# request can leave the SDK transport closed while a request is being sent.
+# Keep one live Gemini client per worker.
 _gemini_client = None
 _gemini_client_key = None
 
@@ -220,8 +21,6 @@ def get_client():
     if not key:
         raise ValueError("GEMINI_API_KEY is missing in Render Environment Variables.")
     if _gemini_client is None or _gemini_client_key != key:
-        # Do not close this client after an individual request; it is reused
-        # for subsequent requests handled by this Gunicorn worker.
         _gemini_client = genai.Client(api_key=key)
         _gemini_client_key = key
         app.logger.info("Initialized Gemini client (model=%s)", AI_MODEL)
@@ -245,70 +44,60 @@ def parse_ai_json(response):
             return json.loads(raw[start:end + 1])
         raise ValueError("Gemini response was not valid JSON.")
 
-@app.after_request
-def add_security_headers(response):
-    # The app contains inline CSS/JS, so a strict CSP needs a separate frontend refactor.
-    response.headers.setdefault('X-Content-Type-Options', 'nosniff')
-    response.headers.setdefault('X-Frame-Options', 'DENY')
-    response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
-    response.headers.setdefault('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()')
-    response.headers.setdefault('Cross-Origin-Resource-Policy', 'same-origin')
-    response.headers.setdefault('Content-Security-Policy', "default-src 'self' https: data:; img-src 'self' https: data:; style-src 'self' 'unsafe-inline' https:; script-src 'self' 'unsafe-inline' https:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
-    if request.is_secure or request.headers.get('X-Forwarded-Proto', '').lower() == 'https':
-        response.headers.setdefault('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
-    if request.path in {'/scan_food', '/parse_text_food', '/coach_chat'}:
-        response.headers['Cache-Control'] = 'no-store'
-    return response
-
-@app.errorhandler(413)
-def request_too_large(_error):
-    return jsonify({'error': 'Request is too large. Please use a smaller image.'}), 413
-
-@app.errorhandler(429)
-def rate_limit_exceeded(_error):
-    return jsonify({'error': 'Too many requests. Please wait a minute and try again.'}), 429
-
-HTML_TEMPLATE = r'''<!DOCTYPE html>
+HTML_TEMPLATE = """<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#09090b">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#070709">
     <link rel="manifest" href="/manifest.json">
     <title>PSH Diet | AI Nutrition & Fitness Tracker</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
     <style>
         :root {
-            --bg: #09090b;
-            --surface: #141417;
-            --surface-2: #1e1e24;
-            --border: #27272a;
+            --bg: #070709;
+            --surface: rgba(20, 20, 25, 0.78);
+            --surface-solid: #121216;
+            --surface-2: rgba(30, 30, 38, 0.85);
+            --border: rgba(255, 255, 255, 0.08);
+            --border-strong: rgba(239, 68, 68, 0.35);
             --red: #ef4444;
-            --red-dark: #b91c1c;
-            --red-soft: rgba(239, 68, 68, 0.15);
+            --red-glow: #ff3b3b;
+            --red-dark: #991b1b;
+            --red-soft: rgba(239, 68, 68, 0.14);
             --text: #fafafa;
             --muted: #a1a1aa;
+            --glass: blur(18px) saturate(140%);
         }
         * {
             box-sizing: border-box;
             margin: 0;
             padding: 0;
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
             -webkit-tap-highlight-color: transparent;
         }
         html, body {
             background: var(--bg);
             color: var(--text);
-            line-height: 1.4;
+            line-height: 1.45;
+            min-height: 100vh;
+            overflow-x: hidden;
         }
         body {
-            padding-bottom: 100px;
+            padding-bottom: 108px;
+            background-image:
+                radial-gradient(ellipse 80% 45% at 50% -10%, rgba(239, 68, 68, 0.16), transparent 70%),
+                radial-gradient(ellipse 50% 40% at 90% 35%, rgba(185, 28, 28, 0.08), transparent 70%),
+                radial-gradient(ellipse 50% 35% at 10% 80%, rgba(239, 68, 68, 0.06), transparent 70%);
         }
         button, a, [data-action] {
             touch-action: manipulation;
         }
 
-        /* Off-screen file input so mobile browsers/WebViews always allow programmatic clicks */
-        #camInput, #galleryInput {
+        /* Off-screen file input for mobile WebView/PWA reliability */
+        #camInput {
             position: fixed;
             left: -9999px;
             top: 0;
@@ -320,30 +109,31 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
         /* TOAST & NETWORK BAR */
         #toast {
             position: fixed;
-            top: -70px;
+            top: -80px;
             left: 50%;
             transform: translateX(-50%);
-            z-index: 2000;
-            background: #18181b;
+            z-index: 2500;
+            background: rgba(18, 18, 24, 0.94);
+            backdrop-filter: var(--glass);
             color: #fff;
-            border: 1px solid var(--border);
-            border-left: 4px solid var(--red);
-            padding: 0.7rem 1.2rem;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-left: 3px solid var(--red);
+            padding: 0.72rem 1.25rem;
             border-radius: 999px;
             font-size: 0.84rem;
             font-weight: 700;
-            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.75);
-            transition: top 0.3s ease;
+            box-shadow: 0 16px 36px rgba(0, 0, 0, 0.7), 0 0 20px rgba(239, 68, 68, 0.2);
+            transition: top 0.35s cubic-bezier(0.22, 1, 0.36, 1);
             white-space: nowrap;
         }
-        #toast.visible { top: 16px; }
+        #toast.visible { top: 18px; }
         #slowNetBar {
             display: none;
-            background: rgba(239, 68, 68, 0.18);
-            border-bottom: 1px solid rgba(239, 68, 68, 0.45);
+            background: rgba(239, 68, 68, 0.16);
+            border-bottom: 1px solid rgba(239, 68, 68, 0.4);
             color: #fca5a5;
             text-align: center;
-            font-size: 0.78rem;
+            font-size: 0.76rem;
             font-weight: 700;
             padding: 0.45rem 1rem;
         }
@@ -353,23 +143,24 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             position: sticky;
             top: 0;
             z-index: 50;
-            background: rgba(9, 9, 11, 0.94);
-            backdrop-filter: blur(12px);
-            border-bottom: 1px solid rgba(39, 39, 42, 0.6);
+            background: rgba(7, 7, 9, 0.78);
+            backdrop-filter: var(--glass);
+            -webkit-backdrop-filter: var(--glass);
+            border-bottom: 1px solid var(--border);
         }
         .header-inner {
             max-width: 520px;
             margin: 0 auto;
-            padding: 0.8rem 1rem;
+            padding: 0.85rem 1rem;
             display: flex;
             align-items: center;
             justify-content: space-between;
         }
         .btn-coach {
-            background: var(--surface);
-            border: 1px solid rgba(239, 68, 68, 0.45);
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.18), rgba(20, 20, 26, 0.9));
+            border: 1px solid rgba(239, 68, 68, 0.5);
             color: #fff;
-            padding: 0.46rem 1rem;
+            padding: 0.5rem 1.05rem;
             border-radius: 999px;
             font-size: 0.84rem;
             font-weight: 700;
@@ -377,137 +168,184 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             align-items: center;
             gap: 0.45rem;
             cursor: pointer;
+            box-shadow: 0 4px 18px rgba(239, 68, 68, 0.18);
+            transition: transform 0.15s ease, box-shadow 0.2s ease;
         }
+        .btn-coach:active { transform: scale(0.95); }
         .header-badges {
             display: flex;
             align-items: center;
-            gap: 0.5rem;
+            gap: 0.45rem;
         }
         .pill-badge {
-            background: var(--surface);
+            background: rgba(255, 255, 255, 0.04);
             border: 1px solid var(--border);
             padding: 0.44rem 0.78rem;
             border-radius: 999px;
-            font-size: 0.78rem;
+            font-size: 0.75rem;
             font-weight: 800;
+            letter-spacing: 0.03em;
             display: inline-flex;
             align-items: center;
             gap: 0.3rem;
             cursor: pointer;
+            transition: transform 0.15s ease, border-color 0.2s ease;
         }
+        .pill-badge:active { transform: scale(0.95); }
 
         /* 7-DAY DATE STRIP */
         .week-bar {
             max-width: 520px;
             margin: 0 auto;
-            padding: 0.75rem 1rem 0.35rem;
+            padding: 0.85rem 1rem 0.4rem;
             display: grid;
             grid-template-columns: repeat(7, 1fr);
-            gap: 0.3rem;
+            gap: 0.32rem;
         }
         .day-item {
             display: flex;
             flex-direction: column;
             align-items: center;
-            gap: 0.4rem;
-            padding: 0.48rem 0.2rem;
-            border-radius: 24px;
+            gap: 0.38rem;
+            padding: 0.5rem 0.15rem;
+            border-radius: 22px;
             border: 1px solid transparent;
             cursor: pointer;
+            transition: all 0.2s ease;
         }
-        .day-item .d-name { font-size: 0.72rem; color: var(--muted); font-weight: 600; }
+        .day-item .d-name { font-size: 0.68rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
         .day-item .d-num {
-            width: 32px;
-            height: 32px;
+            width: 34px;
+            height: 34px;
             border-radius: 50%;
-            background: var(--surface);
+            background: rgba(255, 255, 255, 0.04);
             border: 1px solid var(--border);
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 0.82rem;
+            font-size: 0.84rem;
             font-weight: 700;
+            transition: all 0.2s ease;
         }
         .day-item.active {
-            background: var(--red-soft);
-            border-color: rgba(239, 68, 68, 0.4);
+            background: linear-gradient(180deg, rgba(239, 68, 68, 0.18), rgba(239, 68, 68, 0.04));
+            border-color: rgba(239, 68, 68, 0.45);
         }
-        .day-item.active .d-name { color: #fff; }
+        .day-item.active .d-name { color: #fff; font-weight: 800; }
         .day-item.active .d-num {
-            background: var(--red);
-            border-color: var(--red);
+            background: linear-gradient(135deg, #ef4444, #b91c1c);
+            border-color: #ef4444;
             color: #fff;
+            box-shadow: 0 4px 14px rgba(239, 68, 68, 0.45);
         }
 
         /* MAIN LAYOUT */
         .main-wrap {
             max-width: 520px;
             margin: 0 auto;
-            padding: 0.25rem 1rem;
+            padding: 0.3rem 1rem;
         }
         .sec-header {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            margin: 1.15rem 0 0.6rem;
+            margin: 1.25rem 0 0.65rem;
         }
-        .sec-header h2 { font-size: 1.15rem; font-weight: 800; }
-        .sec-link { font-size: 0.82rem; color: var(--muted); font-weight: 600; cursor: pointer; }
+        .sec-header h2 {
+            font-size: 1.08rem;
+            font-weight: 800;
+            letter-spacing: -0.02em;
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+        }
+        .sec-link {
+            font-size: 0.78rem;
+            color: var(--muted);
+            font-weight: 600;
+            cursor: pointer;
+            padding: 0.2rem 0.4rem;
+            border-radius: 8px;
+        }
+        .sec-link:active { color: #fff; }
+
+        /* GLASS PANELS */
         .panel {
             background: var(--surface);
+            backdrop-filter: var(--glass);
+            -webkit-backdrop-filter: var(--glass);
             border: 1px solid var(--border);
-            border-radius: 20px;
+            border-radius: 22px;
             padding: 1.25rem;
             margin-bottom: 0.85rem;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+            transition: transform 0.2s ease, border-color 0.2s ease;
+        }
+        .hero-panel {
+            background: linear-gradient(165deg, rgba(28, 20, 22, 0.88), rgba(14, 14, 18, 0.92));
+            border-color: rgba(239, 68, 68, 0.22);
         }
 
-        /* BUDGET */
+        /* BUDGET GAUGE */
         .budget-grid {
             display: grid;
             grid-template-columns: 76px 1fr 76px;
             align-items: center;
             text-align: center;
         }
-        .b-stat-label { font-size: 0.76rem; color: var(--muted); }
-        .b-stat-num { font-size: 1.35rem; font-weight: 800; margin: 0.15rem 0; }
-        .b-stat-unit { font-size: 0.72rem; color: var(--muted); }
-        .arc-box { position: relative; width: 184px; height: 108px; margin: 0 auto; }
+        .b-stat-label { font-size: 0.72rem; color: var(--muted); font-weight: 600; }
+        .b-stat-num { font-size: 1.4rem; font-weight: 900; margin: 0.15rem 0; letter-spacing: -0.02em; }
+        .b-stat-unit { font-size: 0.68rem; color: var(--muted); font-weight: 600; text-transform: uppercase; }
+        .arc-box { position: relative; width: 192px; height: 112px; margin: 0 auto; }
         .arc-center-text { position: absolute; bottom: 4px; left: 0; right: 0; text-align: center; }
+        .arc-glow { filter: drop-shadow(0 0 8px rgba(239, 68, 68, 0.55)); }
         .goal-chip {
-            display: inline-block;
-            margin: 0.7rem auto 1.1rem;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            margin: 0.65rem auto 1.1rem;
             padding: 0.44rem 1.05rem;
             border-radius: 999px;
-            background: var(--surface-2);
-            border: 1px solid var(--border);
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
             color: #fff;
-            font-size: 0.8rem;
+            font-size: 0.78rem;
             font-weight: 700;
             cursor: pointer;
+            transition: transform 0.15s ease;
         }
+        .goal-chip:active { transform: scale(0.95); }
         .macros-grid {
             display: grid;
             grid-template-columns: repeat(3, 1fr);
-            gap: 0.8rem;
-            padding-top: 1rem;
+            gap: 0.85rem;
+            padding-top: 1.05rem;
             border-top: 1px solid var(--border);
             text-align: left;
         }
-        .macro-lbl { font-size: 0.78rem; color: var(--muted); }
-        .macro-val { font-size: 0.85rem; font-weight: 800; margin: 0.2rem 0 0.38rem; }
-        .bar-track { height: 5px; background: #27272a; border-radius: 999px; overflow: hidden; }
-        .bar-fill { height: 100%; background: var(--red); width: 0%; transition: width 0.35s ease; }
+        .macro-lbl { font-size: 0.74rem; color: var(--muted); font-weight: 600; }
+        .macro-val { font-size: 0.82rem; font-weight: 800; margin: 0.22rem 0 0.4rem; }
+        .bar-track { height: 6px; background: rgba(255, 255, 255, 0.08); border-radius: 999px; overflow: hidden; }
+        .bar-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #dc2626, #f87171);
+            border-radius: 999px;
+            width: 0%;
+            transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+            box-shadow: 0 0 10px rgba(239, 68, 68, 0.4);
+        }
 
-        /* EATEN */
+        /* EATEN BANNER */
         .eaten-banner {
-            background: linear-gradient(180deg, #b91c1c 0%, #450a0a 100%);
-            border: 1px solid rgba(239, 68, 68, 0.45);
-            border-radius: 22px;
-            padding: 1.5rem 1.2rem;
+            background: linear-gradient(160deg, #b91c1c 0%, #450a0a 75%, #1c0505 100%);
+            border: 1px solid rgba(239, 68, 68, 0.5);
+            border-radius: 24px;
+            padding: 1.65rem 1.2rem;
             text-align: center;
             position: relative;
             overflow: hidden;
             margin-bottom: 0.85rem;
+            box-shadow: 0 14px 32px rgba(185, 28, 28, 0.22);
         }
         .eaten-banner::after {
             content: "";
@@ -515,8 +353,8 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             bottom: 0;
             left: -10%;
             width: 120%;
-            height: 50%;
-            background: rgba(9, 9, 11, 0.36);
+            height: 52%;
+            background: rgba(7, 7, 9, 0.35);
             border-radius: 50% 50% 0 0;
             pointer-events: none;
         }
@@ -525,16 +363,18 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             z-index: 2;
             width: 82%;
             max-width: 260px;
-            padding: 0.88rem 1.2rem;
+            padding: 0.9rem 1.25rem;
             border-radius: 999px;
             background: #09090b;
             color: #fff;
-            border: 1px solid rgba(255, 255, 255, 0.14);
-            font-size: 0.96rem;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            font-size: 0.95rem;
             font-weight: 800;
             cursor: pointer;
-            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5);
+            box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55);
+            transition: transform 0.15s ease;
         }
+        .btn-log-now:active { transform: scale(0.96); }
 
         /* MEAL ITEMS */
         .meal-item {
@@ -542,20 +382,20 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             align-items: center;
             justify-content: space-between;
             gap: 0.65rem;
-            padding: 0.85rem 0;
+            padding: 0.9rem 0;
             border-bottom: 1px solid var(--border);
         }
         .meal-item:last-child { border-bottom: none; }
         .meal-title { font-size: 0.92rem; font-weight: 700; word-break: break-word; }
-        .meal-sub { font-size: 0.75rem; color: var(--muted); margin-top: 0.15rem; }
+        .meal-sub { font-size: 0.74rem; color: var(--muted); margin-top: 0.15rem; font-weight: 500; }
         .stepper-box {
             display: inline-flex;
             align-items: center;
-            gap: 0.55rem;
+            gap: 0.5rem;
             margin-top: 0.45rem;
-            padding: 0.25rem 0.5rem;
+            padding: 0.24rem 0.48rem;
             border-radius: 999px;
-            background: var(--surface-2);
+            background: rgba(255, 255, 255, 0.05);
             border: 1px solid var(--border);
         }
         .step-btn {
@@ -563,7 +403,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             height: 28px;
             border-radius: 50%;
             border: none;
-            background: #27272a;
+            background: rgba(255, 255, 255, 0.1);
             color: #fff;
             font-size: 1rem;
             font-weight: 900;
@@ -571,14 +411,15 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             display: inline-flex;
             align-items: center;
             justify-content: center;
+            transition: background 0.15s ease, transform 0.1s ease;
         }
-        .step-btn:active { background: var(--red); }
+        .step-btn:active { background: var(--red); transform: scale(0.9); }
         .remove-btn {
             width: 32px;
             height: 32px;
             border-radius: 50%;
             background: var(--red-soft);
-            border: 1px solid rgba(239, 68, 68, 0.3);
+            border: 1px solid rgba(239, 68, 68, 0.35);
             color: var(--red);
             font-size: 1.15rem;
             font-weight: 800;
@@ -590,28 +431,31 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
         }
         .btn-soft-red {
             width: 100%;
-            padding: 0.82rem;
+            padding: 0.84rem;
             border-radius: 999px;
             background: var(--red-soft);
             border: 1px solid rgba(239, 68, 68, 0.35);
-            color: var(--red);
-            font-size: 0.88rem;
+            color: #fca5a5;
+            font-size: 0.86rem;
             font-weight: 800;
             cursor: pointer;
             margin-top: 0.85rem;
+            transition: transform 0.15s ease, background 0.2s ease;
         }
+        .btn-soft-red:active { transform: scale(0.97); background: rgba(239, 68, 68, 0.25); }
 
         /* WATER */
         .water-cups {
             display: grid;
             grid-template-columns: repeat(8, 1fr);
-            gap: 0.42rem;
-            margin: 1rem 0 0.85rem;
+            gap: 0.44rem;
+            margin: 1rem 0 0.9rem;
         }
         .cup {
-            height: 42px;
-            border-radius: 3px 3px 8px 8px;
-            background: #e4e4e7;
+            height: 44px;
+            border-radius: 4px 4px 10px 10px;
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.14);
             color: var(--red);
             font-weight: 900;
             font-size: 1.05rem;
@@ -619,107 +463,130 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             align-items: center;
             justify-content: center;
             cursor: pointer;
+            transition: all 0.2s ease;
         }
-        .cup.active { background: var(--red); color: #fff; }
+        .cup.active {
+            background: linear-gradient(180deg, #ef4444, #991b1b);
+            border-color: #f87171;
+            color: #fff;
+            box-shadow: 0 4px 14px rgba(239, 68, 68, 0.35);
+        }
 
         /* WEIGHT & CALENDAR */
         .btn-update-wt {
             background: var(--red-soft);
             border: 1px solid rgba(239, 68, 68, 0.4);
-            color: var(--red);
+            color: #fca5a5;
             padding: 0.56rem 1rem;
             border-radius: 999px;
-            font-size: 0.84rem;
+            font-size: 0.82rem;
             font-weight: 800;
             cursor: pointer;
             white-space: nowrap;
         }
         .cal-box {
             margin-top: 0.9rem;
-            padding: 0.9rem;
-            border-radius: 14px;
-            background: var(--surface-2);
+            padding: 0.95rem;
+            border-radius: 16px;
+            background: rgba(0, 0, 0, 0.28);
             border: 1px solid var(--border);
         }
         .cal-grid {
             display: grid;
             grid-template-columns: repeat(7, 1fr);
-            gap: 0.25rem;
+            gap: 0.28rem;
             margin-top: 0.65rem;
             text-align: center;
         }
-        .cal-h { font-size: 0.65rem; color: var(--muted); font-weight: 700; }
+        .cal-h { font-size: 0.64rem; color: var(--muted); font-weight: 700; }
         .cal-d {
             font-size: 0.72rem;
-            padding: 0.32rem 0;
-            border-radius: 7px;
+            padding: 0.34rem 0;
+            border-radius: 8px;
             background: rgba(255, 255, 255, 0.03);
             color: var(--muted);
             font-weight: 600;
         }
-        .cal-d.today { border: 1px solid #fff; color: #fff; font-weight: 800; }
-        .cal-d.goal-day { background: var(--red); color: #fff; font-weight: 900; }
+        .cal-d.today { border: 1px solid rgba(255, 255, 255, 0.75); color: #fff; font-weight: 800; }
+        .cal-d.goal-day {
+            background: linear-gradient(135deg, #ef4444, #b91c1c);
+            color: #fff;
+            font-weight: 900;
+            box-shadow: 0 2px 10px rgba(239, 68, 68, 0.45);
+        }
 
         /* MOOD */
-        .mood-list { display: flex; justify-content: center; gap: 0.85rem; margin: 0.4rem 0 0.85rem; }
+        .mood-list { display: flex; justify-content: center; gap: 0.8rem; margin: 0.4rem 0 0.9rem; }
         .mood-btn {
-            width: 50px;
-            height: 50px;
-            border-radius: 16px;
-            background: var(--surface-2);
+            width: 54px;
+            height: 54px;
+            border-radius: 18px;
+            background: rgba(255, 255, 255, 0.04);
             border: 1px solid var(--border);
-            font-size: 1.5rem;
+            font-size: 1.55rem;
             display: flex;
             align-items: center;
             justify-content: center;
             cursor: pointer;
+            transition: all 0.2s ease;
         }
         .mood-btn.selected {
             border-color: var(--red);
             background: var(--red-soft);
-            transform: scale(1.08);
+            transform: scale(1.1);
+            box-shadow: 0 6px 18px rgba(239, 68, 68, 0.3);
         }
 
-        /* BOTTOM NAV */
+        /* FLOATING GLASS BOTTOM NAV */
         .bottom-bar {
             position: fixed;
-            bottom: 0;
-            left: 0;
-            right: 0;
-            height: 68px;
+            bottom: 12px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: calc(100% - 24px);
+            max-width: 496px;
+            height: 66px;
             z-index: 60;
-            background: #0d0d10;
-            border-top: 1px solid var(--border);
+            background: rgba(16, 16, 20, 0.88);
+            backdrop-filter: blur(22px) saturate(160%);
+            -webkit-backdrop-filter: blur(22px) saturate(160%);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 26px;
             display: flex;
             align-items: center;
             justify-content: space-around;
+            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
         }
         .tab-link {
             display: flex;
             flex-direction: column;
             align-items: center;
-            gap: 0.25rem;
+            gap: 0.22rem;
             color: var(--muted);
             text-decoration: none;
-            font-size: 0.7rem;
-            font-weight: 600;
-            width: 60px;
+            font-size: 0.68rem;
+            font-weight: 700;
+            width: 58px;
+            transition: color 0.2s ease, transform 0.15s ease;
         }
+        .tab-link:active { transform: scale(0.92); }
         .tab-link.active { color: var(--red); }
         .scan-fab {
-            width: 58px;
-            height: 58px;
+            width: 60px;
+            height: 60px;
             border-radius: 50%;
-            background: var(--red);
+            background: linear-gradient(135deg, #ff4545, #b91c1c);
             color: #fff;
-            border: 4px solid var(--bg);
-            margin-top: -26px;
+            border: 4px solid #070709;
+            margin-top: -32px;
             display: flex;
             align-items: center;
             justify-content: center;
-            box-shadow: 0 6px 20px rgba(239, 68, 68, 0.45);
+            box-shadow: 0 8px 26px rgba(239, 68, 68, 0.55);
             cursor: pointer;
+            transition: transform 0.15s ease;
         }
+        .scan-fab:active { transform: scale(0.92); }
 
         /* SHEETS & ONBOARDING */
         .overlay {
@@ -727,8 +594,9 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             position: fixed;
             inset: 0;
             z-index: 200;
-            background: rgba(0, 0, 0, 0.85);
-            backdrop-filter: blur(6px);
+            background: rgba(0, 0, 0, 0.78);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
             align-items: flex-end;
             justify-content: center;
         }
@@ -737,10 +605,16 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             max-width: 520px;
             max-height: 88vh;
             overflow-y: auto;
-            background: var(--surface);
-            border-top: 1px solid var(--border);
-            border-radius: 26px 26px 0 0;
-            padding: 1.3rem 1.2rem 1.8rem;
+            background: rgba(18, 18, 23, 0.96);
+            border-top: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 28px 28px 0 0;
+            padding: 1.35rem 1.2rem 2rem;
+            box-shadow: 0 -16px 40px rgba(0, 0, 0, 0.7);
+            animation: slideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        @keyframes slideUp {
+            from { transform: translateY(40px); opacity: 0.6; }
+            to { transform: translateY(0); opacity: 1; }
         }
         #setupScreen {
             display: none;
@@ -755,100 +629,114 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             max-width: 440px;
             margin: 0.5rem auto;
             background: var(--surface);
-            border: 1px solid var(--border);
-            border-radius: 22px;
-            padding: 1.5rem 1.25rem;
+            backdrop-filter: var(--glass);
+            border: 1px solid rgba(239, 68, 68, 0.25);
+            border-radius: 24px;
+            padding: 1.6rem 1.3rem;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
         }
-        .field-lbl { display: block; font-size: 0.78rem; color: var(--muted); font-weight: 700; margin-bottom: 0.35rem; }
+        .field-lbl { display: block; font-size: 0.75rem; color: var(--muted); font-weight: 700; margin-bottom: 0.35rem; text-transform: uppercase; letter-spacing: 0.04em; }
         .field-inp {
             width: 100%;
-            background: var(--bg);
+            background: rgba(0, 0, 0, 0.45);
             border: 1px solid var(--border);
             color: #fff;
-            padding: 0.8rem 0.9rem;
-            border-radius: 12px;
-            font-size: 0.95rem;
+            padding: 0.82rem 0.95rem;
+            border-radius: 13px;
+            font-size: 0.94rem;
             margin-bottom: 0.9rem;
             outline: none;
+            transition: border-color 0.2s ease;
         }
         .field-inp:focus { border-color: var(--red); }
-        .mode-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; margin-bottom: 1rem; }
+        .mode-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.55rem; margin-bottom: 1rem; }
         .mode-opt {
-            background: var(--bg);
+            background: rgba(255, 255, 255, 0.03);
             border: 1px solid var(--border);
-            border-radius: 14px;
-            padding: 0.75rem 0.35rem;
+            border-radius: 16px;
+            padding: 0.8rem 0.35rem;
             text-align: center;
             cursor: pointer;
+            transition: all 0.2s ease;
         }
-        .mode-opt.active { background: var(--red-soft); border-color: var(--red); }
+        .mode-opt.active {
+            background: var(--red-soft);
+            border-color: var(--red);
+            box-shadow: 0 6px 18px rgba(239, 68, 68, 0.2);
+        }
         .btn-primary {
             width: 100%;
-            padding: 0.9rem;
+            padding: 0.92rem;
             border-radius: 14px;
             border: none;
-            background: var(--red);
+            background: linear-gradient(135deg, #ef4444, #b91c1c);
             color: #fff;
             font-size: 0.95rem;
             font-weight: 800;
             cursor: pointer;
-            box-shadow: 0 4px 0 var(--red-dark);
+            box-shadow: 0 6px 20px rgba(239, 68, 68, 0.35);
+            transition: transform 0.15s ease;
         }
+        .btn-primary:active { transform: scale(0.97); }
 
         /* FOOD SHEET & CHAT */
         .search-bar {
             display: flex;
             align-items: center;
             gap: 0.6rem;
-            background: var(--bg);
+            background: rgba(0, 0, 0, 0.45);
             border: 1px solid var(--border);
             border-radius: 999px;
-            padding: 0.75rem 1rem;
+            padding: 0.65rem 0.8rem 0.65rem 1rem;
             margin-bottom: 1rem;
         }
-        .search-bar input { width: 100%; background: none; border: none; color: #fff; outline: none; font-size: 0.92rem; }
+        .search-bar input { width: 100%; background: none; border: none; color: #fff; outline: none; font-size: 0.9rem; }
         .tabs-row {
             display: flex;
-            gap: 1.1rem;
+            gap: 1.05rem;
             border-bottom: 1px solid var(--border);
             padding-bottom: 0.6rem;
             margin-bottom: 1rem;
-            font-size: 0.85rem;
+            font-size: 0.84rem;
             font-weight: 700;
+            overflow-x: auto;
         }
-        .tab-opt { color: var(--muted); cursor: pointer; padding-bottom: 0.3rem; }
-        .tab-opt.active { color: var(--red); border-bottom: 2px solid var(--red); }
+        .tabs-row::-webkit-scrollbar { display: none; }
+        .tab-opt { color: var(--muted); cursor: pointer; padding-bottom: 0.3rem; white-space: nowrap; }
+        .tab-opt.active { color: #fff; border-bottom: 2px solid var(--red); }
         .quick-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.55rem; margin-bottom: 1.1rem; }
         .qa-card {
-            background: var(--surface-2);
+            background: rgba(255, 255, 255, 0.04);
             border: 1px solid var(--border);
-            border-radius: 14px;
+            border-radius: 16px;
             padding: 0.85rem 0.3rem;
             text-align: center;
-            font-size: 0.74rem;
+            font-size: 0.72rem;
             font-weight: 700;
             cursor: pointer;
             display: flex;
             flex-direction: column;
             align-items: center;
             gap: 0.4rem;
+            transition: transform 0.15s ease, border-color 0.2s ease;
         }
+        .qa-card:active { transform: scale(0.94); border-color: var(--red); }
         .preset-card {
             display: flex;
             align-items: center;
             justify-content: space-between;
             gap: 0.6rem;
-            background: var(--surface-2);
+            background: rgba(255, 255, 255, 0.04);
             border: 1px solid var(--border);
-            border-radius: 14px;
-            padding: 0.75rem 0.9rem;
+            border-radius: 16px;
+            padding: 0.8rem 0.95rem;
             margin-bottom: 0.6rem;
         }
         .add-circle {
             width: 34px;
             height: 34px;
             border-radius: 50%;
-            background: #27272a;
+            background: rgba(255, 255, 255, 0.08);
             border: 1px solid var(--border);
             color: var(--red);
             font-size: 1.25rem;
@@ -862,24 +750,25 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
         .coach-banner {
             display: flex;
             align-items: center;
-            gap: 0.75rem;
-            padding: 0.85rem 1rem;
-            border-radius: 16px;
-            background: linear-gradient(135deg, #241012, #18181c);
+            gap: 0.8rem;
+            padding: 0.9rem 1rem;
+            border-radius: 18px;
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.16), rgba(20, 20, 26, 0.9));
             border: 1px solid rgba(239, 68, 68, 0.35);
-            margin-bottom: 0.85rem;
+            margin-bottom: 0.9rem;
         }
         .coach-icon {
-            width: 42px;
-            height: 42px;
+            width: 44px;
+            height: 44px;
             border-radius: 14px;
             background: linear-gradient(135deg, #ef4444, #991b1b);
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 1.25rem;
+            font-size: 1.3rem;
             font-weight: 900;
             flex-shrink: 0;
+            box-shadow: 0 6px 16px rgba(239, 68, 68, 0.35);
         }
         .chat-box {
             max-height: 42vh;
@@ -888,25 +777,25 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             flex-direction: column;
             gap: 0.75rem;
             padding-bottom: 0.75rem;
-            margin-bottom: 0.6rem;
+            margin-bottom: 0.65rem;
         }
         .msg-ai {
             align-self: flex-start;
             max-width: 92%;
-            background: var(--surface-2);
+            background: rgba(255, 255, 255, 0.05);
             border: 1px solid var(--border);
             border-left: 3px solid var(--red);
             padding: 0.85rem 1rem;
-            border-radius: 4px 16px 16px 16px;
+            border-radius: 6px 18px 18px 18px;
             font-size: 0.86rem;
-            line-height: 1.5;
+            line-height: 1.52;
         }
         .msg-user {
             align-self: flex-end;
             max-width: 82%;
             background: linear-gradient(135deg, #ef4444, #b91c1c);
-            padding: 0.7rem 1rem;
-            border-radius: 16px 16px 4px 16px;
+            padding: 0.72rem 1rem;
+            border-radius: 18px 18px 6px 18px;
             font-size: 0.86rem;
             font-weight: 600;
         }
@@ -914,43 +803,44 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
         .chips-scroll::-webkit-scrollbar { display: none; }
         .chip-btn {
             white-space: nowrap;
-            background: var(--surface-2);
+            background: rgba(255, 255, 255, 0.06);
             border: 1px solid var(--border);
             color: #e4e4e7;
-            font-size: 0.75rem;
+            font-size: 0.74rem;
             font-weight: 600;
-            padding: 0.42rem 0.8rem;
+            padding: 0.44rem 0.85rem;
             border-radius: 999px;
             cursor: pointer;
             flex-shrink: 0;
         }
         .loader {
             display: none;
-            margin: 1rem auto;
-            width: 32px;
-            height: 32px;
-            border: 3px solid #27272a;
+            margin: 1.2rem auto;
+            width: 34px;
+            height: 34px;
+            border: 3px solid rgba(255, 255, 255, 0.12);
             border-top-color: var(--red);
             border-radius: 50%;
-            animation: spin 0.8s linear infinite;
+            animation: spin 0.75s linear infinite;
         }
         @keyframes spin { to { transform: rotate(360deg); } }
         .page { display: none; }
-        .page.active { display: block; }
+        .page.active { display: block; animation: fadeIn 0.25s ease; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 
         /* CREATOR FOOTER WITH INSTAGRAM ICON */
-        .footer-credit { text-align: center; padding: 1rem 0 0.5rem; }
+        .footer-credit { text-align: center; padding: 1.1rem 0 0.6rem; }
         .footer-credit a {
             display: inline-flex;
             align-items: center;
-            gap: 0.5rem;
+            gap: 0.52rem;
             background: var(--surface);
             border: 1px solid var(--border);
             color: #fff;
             text-decoration: none;
-            padding: 0.48rem 1rem;
+            padding: 0.5rem 1.05rem;
             border-radius: 999px;
-            font-size: 0.8rem;
+            font-size: 0.78rem;
             font-weight: 700;
         }
         .ig-icon-wrap {
@@ -963,67 +853,53 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             justify-content: center;
             flex-shrink: 0;
         }
-
-        /* AI Coach: compact, modern chat treatment */
-        .coach-banner { border-radius:20px; padding:0.9rem; background:radial-gradient(circle at 0% 0%,rgba(239,68,68,.20),transparent 58%),linear-gradient(135deg,#211216,#141418); box-shadow:0 10px 28px rgba(0,0,0,.18); }
-        .coach-icon { border-radius:15px; box-shadow:0 5px 18px rgba(239,68,68,.25); }
-        .chat-box { max-height:48vh; min-height:190px; gap:0.65rem; padding:0.25rem 0.1rem 0.85rem; }
-        .msg-ai { max-width:88%; border:1px solid rgba(255,255,255,.07); border-left:2px solid var(--red); border-radius:5px 18px 18px 18px; padding:0.8rem 0.95rem; line-height:1.55; box-shadow:0 5px 18px rgba(0,0,0,.12); }
-        .msg-user { max-width:84%; border-radius:18px 5px 18px 18px; padding:0.75rem 0.95rem; background:linear-gradient(135deg,#ef4444,#b91c1c); box-shadow:0 5px 18px rgba(239,68,68,.16); }
-        .chips-scroll { display:flex; gap:0.5rem; overflow-x:auto; padding:0.2rem 0 0.8rem; scrollbar-width:none; }
-        .chips-scroll::-webkit-scrollbar { display:none; }
-        .chip-btn { border:1px solid rgba(239,68,68,.28); background:rgba(239,68,68,.07); color:#f4d6da; border-radius:999px; padding:0.55rem 0.8rem; white-space:nowrap; font-size:0.75rem; font-weight:700; }
-        #coachInp { min-width:0; background:#111114 !important; border:1px solid #34343b !important; border-radius:16px !important; padding:0.85rem 1rem !important; }
-        #btnSendCoach { width:44px; min-width:44px; height:44px; padding:0 !important; border-radius:15px !important; font-size:0 !important; }
-        #btnSendCoach:after { content:'↑'; font-size:1.35rem; }
     </style>
 </head>
 <body>
 
     <div id="toast">Saved!</div>
     <input type="file" id="camInput" accept="image/*" capture="environment">
-    <input type="file" id="galleryInput" accept="image/*">
 
     <div id="setupScreen">
         <div class="setup-card">
             <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.5rem;">
-                <span style="background:var(--red); color:#fff; font-size:0.72rem; font-weight:900; padding:0.2rem 0.45rem; border-radius:6px;">PSH</span>
-                <span style="font-size:0.78rem; font-weight:700; color:var(--red); text-transform:uppercase;">Transformation Setup</span>
+                <span style="background:var(--red); color:#fff; font-size:0.7rem; font-weight:900; padding:0.2rem 0.5rem; border-radius:6px; letter-spacing:0.06em;">PSH</span>
+                <span style="font-size:0.74rem; font-weight:800; color:var(--red); text-transform:uppercase; letter-spacing:0.08em;">Transformation Setup</span>
             </div>
-            <h2 style="font-size:1.3rem; font-weight:800; margin-bottom:0.25rem;">Personalize Your Plan</h2>
-            <p style="font-size:0.8rem; color:var(--muted); margin-bottom:1rem;">Enter your name, Bulk/Cut goal, and target date to build your calorie & calendar roadmap.</p>
+            <h2 style="font-size:1.35rem; font-weight:900; margin-bottom:0.25rem; letter-spacing:-0.02em;">Personalize Your Plan</h2>
+            <p style="font-size:0.8rem; color:var(--muted); margin-bottom:1.1rem;">Enter your name, Bulk/Cut goal, and target date to build your calorie &amp; calendar roadmap.</p>
             <label class="field-lbl">Your Name</label>
             <input type="text" id="inpName" class="field-inp" placeholder="e.g. Om Prakash">
             <label class="field-lbl">Select Your Goal</label>
             <div class="mode-grid">
                 <div class="mode-opt active" data-mode="bulk">
-                    <div style="font-size:1.2rem;">💪</div>
-                    <div style="font-size:0.82rem; font-weight:800; margin-top:0.2rem;">Bulk</div>
-                    <div style="font-size:0.68rem; color:var(--muted);">Gain Muscle</div>
+                    <div style="font-size:1.25rem;">💪</div>
+                    <div style="font-size:0.82rem; font-weight:800; margin-top:0.22rem;">Bulk</div>
+                    <div style="font-size:0.66rem; color:var(--muted);">Gain Muscle</div>
                 </div>
                 <div class="mode-opt" data-mode="cut">
-                    <div style="font-size:1.2rem;">🔥</div>
-                    <div style="font-size:0.82rem; font-weight:800; margin-top:0.2rem;">Cut</div>
-                    <div style="font-size:0.68rem; color:var(--muted);">Lose Fat</div>
+                    <div style="font-size:1.25rem;">🔥</div>
+                    <div style="font-size:0.82rem; font-weight:800; margin-top:0.22rem;">Cut</div>
+                    <div style="font-size:0.66rem; color:var(--muted);">Lose Fat</div>
                 </div>
                 <div class="mode-opt" data-mode="maintain">
-                    <div style="font-size:1.2rem;">⚖️</div>
-                    <div style="font-size:0.82rem; font-weight:800; margin-top:0.2rem;">Maintain</div>
-                    <div style="font-size:0.68rem; color:var(--muted);">Recomp</div>
+                    <div style="font-size:1.25rem;">⚖️</div>
+                    <div style="font-size:0.82rem; font-weight:800; margin-top:0.22rem;">Maintain</div>
+                    <div style="font-size:0.66rem; color:var(--muted);">Recomp</div>
                 </div>
             </div>
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem;">
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.65rem;">
                 <div><label class="field-lbl">Height (cm)</label><input type="number" id="inpHeight" class="field-inp" placeholder="175"></div>
                 <div><label class="field-lbl">Current Weight (kg)</label><input type="number" id="inpWeight" class="field-inp" placeholder="70"></div>
             </div>
-            <div id="bmiBox" style="display:none; background:var(--surface-2); border:1px solid var(--border); border-radius:14px; padding:0.85rem; text-align:center; margin-bottom:1rem;">
-                <div style="font-size:0.72rem; color:var(--muted);">CALCULATED BMI</div>
-                <div style="font-size:1.65rem; font-weight:800; color:var(--red); margin:0.15rem 0;" id="bmiPreviewVal">0.0</div>
+            <div id="bmiBox" style="display:none; background:rgba(0,0,0,0.35); border:1px solid var(--border); border-radius:16px; padding:0.9rem; text-align:center; margin-bottom:1rem;">
+                <div style="font-size:0.68rem; color:var(--muted); font-weight:700; letter-spacing:0.06em;">CALCULATED BMI</div>
+                <div style="font-size:1.75rem; font-weight:900; color:var(--red); margin:0.15rem 0;" id="bmiPreviewVal">0.0</div>
                 <div style="font-size:0.8rem; font-weight:700;" id="bmiPreviewStatus">Healthy Weight</div>
             </div>
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem;">
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.65rem;">
                 <div><label class="field-lbl">Goal Weight (kg)</label><input type="number" id="inpGoalWeight" class="field-inp" placeholder="73.5"></div>
-                <div><label class="field-lbl">Target Achieve Date</label><input type="date" id="inpTargetDate" class="field-inp"></div>
+                <div><label class="field-lbl">Target Date</label><input type="date" id="inpTargetDate" class="field-inp"></div>
             </div>
             <button type="button" id="btnSaveSetup" class="btn-primary">Build My Plan &rarr;</button>
         </div>
@@ -1033,8 +909,8 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
         <div class="header-inner">
             <button type="button" id="btnOpenCoach" class="btn-coach"><span style="color:var(--red); font-size:1rem;">✦</span> AI Coach</button>
             <div class="header-badges">
-                <div class="pill-badge" id="btnModeBadge" style="color:var(--red);">👑 <span id="lblMode">BULK</span></div>
-                <div class="pill-badge">🔥 <span id="lblStreak">1</span></div>
+                <div class="pill-badge" id="btnModeBadge" style="color:#fca5a5; border-color:rgba(239,68,68,0.35);">👑 <span id="lblMode">BULK</span></div>
+                <div class="pill-badge" id="btnStreakBadge">🔥 <span id="lblStreak">1</span></div>
             </div>
         </div>
         <div id="slowNetBar">⚠️ Slow internet connection detected — AI scans may take a few extra seconds.</div>
@@ -1043,26 +919,32 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
     <main id="pageTracker" class="page active">
         <div class="week-bar" id="weekBar"></div>
         <div class="main-wrap">
-            <div class="sec-header" style="margin-top:0.2rem;"><h2>Budget</h2><span class="sec-link" id="lblGreeting">Hi, Athlete</span></div>
-            <div class="panel" style="text-align:center;">
+            <div class="sec-header" style="margin-top:0.25rem;"><h2>Daily Budget</h2><span class="sec-link" id="lblGreeting">Hi, Athlete</span></div>
+            <div class="panel hero-panel" style="text-align:center;">
                 <div class="budget-grid">
                     <div><div class="b-stat-label">🍴 Eaten</div><div class="b-stat-num" id="valEaten">0</div><div class="b-stat-unit">kcal</div></div>
                     <div class="arc-box">
-                        <svg width="184" height="108" viewBox="0 0 184 108">
-                            <path d="M 16 96 A 76 76 0 0 1 168 96" fill="none" stroke="#27272a" stroke-width="13" stroke-linecap="round"/>
-                            <path id="gaugeProgressPath" d="M 16 96 A 76 76 0 0 1 168 96" fill="none" stroke="#ef4444" stroke-width="13" stroke-linecap="round" stroke-dasharray="239" stroke-dashoffset="0"/>
+                        <svg width="192" height="112" viewBox="0 0 184 108">
+                            <defs>
+                                <linearGradient id="redGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                                    <stop offset="0%" stop-color="#dc2626"/>
+                                    <stop offset="100%" stop-color="#f87171"/>
+                                </linearGradient>
+                            </defs>
+                            <path d="M 16 96 A 76 76 0 0 1 168 96" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="14" stroke-linecap="round"/>
+                            <path id="gaugeProgressPath" class="arc-glow" d="M 16 96 A 76 76 0 0 1 168 96" fill="none" stroke="url(#redGrad)" stroke-width="14" stroke-linecap="round" stroke-dasharray="239" stroke-dashoffset="0"/>
                         </svg>
                         <div class="arc-center-text">
-                            <div style="font-size:0.76rem; color:var(--muted);">Remaining</div>
-                            <div style="font-size:2rem; font-weight:800; line-height:1.1;" id="valRemaining">0</div>
-                            <div style="font-size:0.72rem; color:var(--muted);">kcal</div>
+                            <div style="font-size:0.72rem; color:var(--muted); font-weight:600;">Remaining</div>
+                            <div style="font-size:2.1rem; font-weight:900; line-height:1.08; letter-spacing:-0.03em;" id="valRemaining">0</div>
+                            <div style="font-size:0.68rem; color:var(--muted); font-weight:600;">kcal</div>
                         </div>
                     </div>
                     <div><div class="b-stat-label">🔥 Burned</div><div class="b-stat-num" id="valBurned">0</div><div class="b-stat-unit">kcal</div></div>
                 </div>
-                <div class="goal-chip" id="btnEditGoal">Goal: <span id="valGoalCal">0</span> kcal &rsaquo;</div>
+                <div class="goal-chip" id="btnEditGoal">🎯 Goal: <span id="valGoalCal">0</span> kcal &rsaquo;</div>
                 <div class="macros-grid">
-                    <div><div class="macro-lbl">Carb</div><div class="macro-val"><span id="valCarb">0</span> / <span id="goalCarb">0</span> g</div><div class="bar-track"><div class="bar-fill" id="barCarb"></div></div></div>
+                    <div><div class="macro-lbl">Carbs</div><div class="macro-val"><span id="valCarb">0</span> / <span id="goalCarb">0</span> g</div><div class="bar-track"><div class="bar-fill" id="barCarb"></div></div></div>
                     <div><div class="macro-lbl">Protein</div><div class="macro-val"><span id="valProt">0</span> / <span id="goalProt">0</span> g</div><div class="bar-track"><div class="bar-fill" id="barProt"></div></div></div>
                     <div><div class="macro-lbl">Fat</div><div class="macro-val"><span id="valFat">0</span> / <span id="goalFat">0</span> g</div><div class="bar-track"><div class="bar-fill" id="barFat"></div></div></div>
                 </div>
@@ -1078,53 +960,53 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                     <path d="M36 37 Q40 41 44 37" fill="none" stroke="#09090b" stroke-width="2.2" stroke-linecap="round"/>
                     <path d="M26 44 Q40 54 54 44 Z" fill="#ffffff" stroke="#09090b" stroke-width="2.2"/>
                 </svg>
-                <div style="font-size:1.05rem; font-weight:800; margin-bottom:0.95rem; position:relative; z-index:2;">Log your first meal of the day</div>
+                <div style="font-size:1.08rem; font-weight:800; margin-bottom:1rem; position:relative; z-index:2;">Log your first meal of the day</div>
                 <button type="button" id="btnLogNow" class="btn-log-now">Log Now</button>
             </div>
             <div id="filledEatenCard" class="panel" style="display:none;"><div id="mealsContainer"></div><button type="button" id="btnLogAnother" class="btn-soft-red">+ Log Another Meal</button></div>
 
             <div class="sec-header"><h2>Burned</h2><span class="sec-link" id="btnBurnMore">More &rsaquo;</span></div>
             <div class="panel">
-                <div style="font-size:0.8rem; color:var(--muted);">Calories Burned</div>
-                <div style="font-size:1.55rem; font-weight:800; margin:0.2rem 0 0.85rem; padding-bottom:0.85rem; border-bottom:1px solid var(--border);"><span id="valBurnedCard">0</span> <span style="font-size:0.95rem; font-weight:700;">kcal</span></div>
+                <div style="font-size:0.75rem; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:0.04em;">Calories Burned</div>
+                <div style="font-size:1.65rem; font-weight:900; margin:0.15rem 0 0.85rem; padding-bottom:0.85rem; border-bottom:1px solid var(--border);"><span id="valBurnedCard">0</span> <span style="font-size:0.9rem; font-weight:700; color:var(--muted);">kcal</span></div>
                 <div style="display:flex; align-items:center; gap:0.85rem;">
-                    <div style="width:42px; height:42px; border-radius:12px; background:var(--red-soft); border:1px solid rgba(239,68,68,0.3); display:flex; align-items:center; justify-content:center; font-size:1.25rem; flex-shrink:0;">🏃</div>
+                    <div style="width:44px; height:44px; border-radius:14px; background:var(--red-soft); border:1px solid rgba(239,68,68,0.3); display:flex; align-items:center; justify-content:center; font-size:1.3rem; flex-shrink:0;">🏃</div>
                     <div style="flex:1;">
-                        <div style="font-size:0.76rem; color:var(--muted);">Walk / Workout</div>
-                        <div style="display:flex; justify-content:space-between; align-items:baseline; margin:0.15rem 0 0.35rem;"><strong style="font-size:0.92rem;" id="lblWorkoutText">0 kcal burned</strong><span style="font-size:0.74rem; color:var(--muted);">Goal: 400 kcal</span></div>
+                        <div style="font-size:0.74rem; color:var(--muted); font-weight:600;">Walk / Workout</div>
+                        <div style="display:flex; justify-content:space-between; align-items:baseline; margin:0.15rem 0 0.38rem;"><strong style="font-size:0.92rem;" id="lblWorkoutText">0 kcal burned</strong><span style="font-size:0.72rem; color:var(--muted);">Goal: 400 kcal</span></div>
                         <div class="bar-track"><div class="bar-fill" id="barBurn"></div></div>
                     </div>
                 </div>
                 <button type="button" id="btnAddWorkout" class="btn-soft-red">+ Add Workout</button>
             </div>
 
-            <div class="sec-header"><h2>Water</h2><span class="sec-link" id="btnFillWater">More &rsaquo;</span></div>
+            <div class="sec-header"><h2>Water</h2><span class="sec-link" id="btnFillWater">Fill All &rsaquo;</span></div>
             <div class="panel">
-                <div style="font-size:0.8rem; color:var(--muted);">Today's Intake</div>
-                <div style="font-size:1.6rem; font-weight:800; margin-top:0.2rem;"><span id="valWaterOz">0</span> <span style="font-size:0.95rem; font-weight:700;">fl oz</span></div>
+                <div style="font-size:0.75rem; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:0.04em;">Today's Intake</div>
+                <div style="font-size:1.65rem; font-weight:900; margin-top:0.15rem;"><span id="valWaterOz">0</span> <span style="font-size:0.9rem; font-weight:700; color:var(--muted);">fl oz</span></div>
                 <div class="water-cups" id="waterCupsBox"></div>
-                <div style="border-top:1px solid var(--border); padding-top:0.7rem; font-size:0.8rem; color:var(--muted);">Goal: <strong style="color:#fff;">64 fl oz</strong></div>
+                <div style="border-top:1px solid var(--border); padding-top:0.7rem; font-size:0.78rem; color:var(--muted);">Daily Goal: <strong style="color:#fff;">64 fl oz</strong> (8 cups)</div>
             </div>
 
-            <div class="sec-header"><h2>Weight</h2><span class="sec-link" id="btnWeightMore">More &rsaquo;</span></div>
+            <div class="sec-header"><h2>Weight</h2><span class="sec-link" id="btnWeightMore">Edit &rsaquo;</span></div>
             <div class="panel">
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; padding-bottom:0.9rem; border-bottom:1px solid var(--border);">
-                    <div><div style="font-size:0.8rem; color:var(--muted);">Current Weight</div><div style="font-size:1.65rem; font-weight:800; margin:0.15rem 0;"><span id="valCurWeight">0</span> <span style="font-size:0.95rem; font-weight:700;">kg</span></div><div style="font-size:0.78rem; color:var(--muted);">BMI: <span id="valBmiSmall">0</span></div></div>
+                    <div><div style="font-size:0.75rem; color:var(--muted); font-weight:600; text-transform:uppercase;">Current Weight</div><div style="font-size:1.7rem; font-weight:900; margin:0.1rem 0;"><span id="valCurWeight">0</span> <span style="font-size:0.9rem; font-weight:700; color:var(--muted);">kg</span></div><div style="font-size:0.76rem; color:var(--muted);">BMI: <strong style="color:#fff;" id="valBmiSmall">0</strong></div></div>
                     <button type="button" id="btnUpdateWeight" class="btn-update-wt">+ Update Weight</button>
                 </div>
                 <div style="display:flex; justify-content:space-between; align-items:center; padding-top:0.85rem; font-size:0.82rem;">
-                    <span style="color:var(--muted);">Goal Weight: <strong style="color:#fff;" id="valGoalWeight">0 kg</strong></span>
+                    <span style="color:var(--muted);">Goal: <strong style="color:#fff;" id="valGoalWeight">0 kg</strong></span>
                     <span style="color:var(--muted);"><span id="lblGainLose">Weight to Gain</span>: <strong style="color:#fff;" id="valWeightDiff">0 kg</strong></span>
                 </div>
                 <div class="cal-box">
-                    <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.78rem;"><span>📅 Target Date: <strong style="color:#fff;" id="lblTargetDate">--</strong></span><span style="color:var(--red); font-weight:800;" id="lblDaysLeft">0 days left</span></div>
+                    <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.76rem;"><span>📅 Target: <strong style="color:#fff;" id="lblTargetDate">--</strong></span><span style="color:var(--red); font-weight:800;" id="lblDaysLeft">0 days left</span></div>
                     <div class="cal-grid" id="targetCalGrid"></div>
                 </div>
             </div>
 
             <div class="sec-header"><h2>Mood</h2><span class="sec-link" id="lblMoodStatus">Select mood</span></div>
             <div class="panel" style="text-align:center;">
-                <div style="font-size:0.95rem; font-weight:700; margin-bottom:0.8rem;">How are you feeling right now?</div>
+                <div style="font-size:0.92rem; font-weight:700; margin-bottom:0.8rem;">How are you feeling right now?</div>
                 <div class="mood-list" id="moodList">
                     <div class="mood-btn" data-mood="Energized 🔥">🔥</div>
                     <div class="mood-btn" data-mood="Great 😊">😊</div>
@@ -1147,27 +1029,27 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
 
     <section id="pageHistory" class="page">
         <div class="main-wrap">
-            <div class="sec-header" style="margin-top:0.2rem;"><h2>Progress & History</h2><span class="sec-link" id="btnResetAll" style="color:var(--red);">Reset All</span></div>
+            <div class="sec-header" style="margin-top:0.25rem;"><h2>Progress &amp; History</h2><span class="sec-link" id="btnResetAll" style="color:var(--red);">Reset All</span></div>
             <p style="font-size:0.8rem; color:var(--muted); margin-bottom:1rem;">Everyday breakdown of your scanned and logged meals.</p>
             <div id="historyList"></div>
         </div>
     </section>
 
     <nav class="bottom-bar">
-        <a href="javascript:void(0)" class="tab-link active" id="navTracker"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg><span>Tracker</span></a>
-        <a href="javascript:void(0)" class="tab-link" id="navFasting"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg><span>Fasting</span></a>
-        <div class="scan-fab" id="fabCamera"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg></div>
-        <a href="javascript:void(0)" class="tab-link" id="navRecipes"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8h1a4 4 0 0 1 0 8h-1"></path><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"></path></svg><span>Recipes</span></a>
-        <a href="javascript:void(0)" class="tab-link" id="navProgress"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="M8 14s1.5 2 4 2 4-2 4-2"></path></svg><span>Progress</span></a>
+        <a href="javascript:void(0)" class="tab-link active" id="navTracker"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg><span>Tracker</span></a>
+        <a href="javascript:void(0)" class="tab-link" id="navFasting"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg><span>Workout</span></a>
+        <div class="scan-fab" id="fabCamera"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg></div>
+        <a href="javascript:void(0)" class="tab-link" id="navRecipes"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M18 8h1a4 4 0 0 1 0 8h-1"></path><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"></path></svg><span>Log Food</span></a>
+        <a href="javascript:void(0)" class="tab-link" id="navProgress"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="10"></circle><path d="M8 14s1.5 2 4 2 4-2 4-2"></path></svg><span>Progress</span></a>
     </nav>
 
     <div class="overlay" id="foodOverlay">
         <div class="sheet">
-            <div style="width:40px; height:4px; background:#3f3f46; border-radius:4px; margin:0 auto 1rem;"></div>
+            <div style="width:42px; height:4px; background:rgba(255,255,255,0.18); border-radius:4px; margin:0 auto 1rem;"></div>
             <div class="search-bar">
                 <span style="color:var(--muted);">🔍</span>
-                <input type="text" id="foodSearch" placeholder="Search any food & press Enter (e.g. Rajma Chawal, Oats)...">
-                <button type="button" id="btnSearchGo" style="background:var(--red); color:#fff; border:none; border-radius:999px; padding:0.35rem 0.7rem; font-size:0.75rem; font-weight:800; cursor:pointer; flex-shrink:0;">AI Find</button>
+                <input type="text" id="foodSearch" placeholder="Search any food &amp; press Enter (e.g. Rajma Chawal)...">
+                <button type="button" id="btnSearchGo" style="background:var(--red); color:#fff; border:none; border-radius:999px; padding:0.38rem 0.78rem; font-size:0.74rem; font-weight:800; cursor:pointer; flex-shrink:0;">AI Find</button>
                 <button type="button" id="btnClearSearch" style="display:none; background:none; border:none; color:var(--muted); font-size:1.2rem; cursor:pointer;">&times;</button>
             </div>
             <div class="tabs-row">
@@ -1177,8 +1059,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 <div class="tab-opt" data-tab="myFood">My Food</div>
             </div>
             <div class="quick-actions">
-                <div class="qa-card" id="qaScan"><span>📷</span><span>Take photo</span></div>
-                <div class="qa-card" id="qaGallery"><span>🖼️</span><span>Gallery</span></div>
+                <div class="qa-card" id="qaScan"><span>🍏</span><span>Scan food</span></div>
                 <div class="qa-card" id="qaManual"><span>✍️</span><span>Manual Add</span></div>
                 <div class="qa-card" id="qaSay"><span>🎙️</span><span>Say Food</span></div>
                 <div class="qa-card" id="qaBarcode"><span>║▌║</span><span>Label</span></div>
@@ -1196,63 +1077,8 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
     </div>
 
     <script>
-        // Diagnostic listener is deliberately separate so it can catch syntax errors in the app script below.
-        window.addEventListener('error', function(event) {
-            var message = event && event.message ? event.message : 'Script failed to load or parse';
-            var line = event && event.lineno ? ' (line ' + event.lineno + ')' : '';
-            var box = document.getElementById('psh-js-diagnostic');
-            if (!box) {
-                box = document.createElement('div');
-                box.id = 'psh-js-diagnostic';
-                box.style.cssText = 'position:fixed;left:8px;right:8px;top:8px;z-index:99999;background:#7f1d1d;color:#fff;padding:12px;border:2px solid #fca5a5;border-radius:10px;font:14px/1.4 monospace;white-space:pre-wrap;overflow-wrap:anywhere;';
-                document.body.appendChild(box);
-            }
-            box.textContent = 'PSH Diet JavaScript error' + line + ': ' + message;
-        });
-        window.addEventListener('unhandledrejection', function(event) {
-            var reason = event && event.reason;
-            var message = reason && reason.message ? reason.message : String(reason || 'Unknown promise rejection');
-            var box = document.getElementById('psh-js-diagnostic');
-            if (!box) {
-                box = document.createElement('div');
-                box.id = 'psh-js-diagnostic';
-                box.style.cssText = 'position:fixed;left:8px;right:8px;top:8px;z-index:99999;background:#7f1d1d;color:#fff;padding:12px;border:2px solid #fca5a5;border-radius:10px;font:14px/1.4 monospace;white-space:pre-wrap;overflow-wrap:anywhere;';
-                document.body.appendChild(box);
-            }
-            box.textContent = 'PSH Diet async JavaScript error: ' + message;
-        });
-    </script>
-    <script>
-        window.addEventListener('error', function(event) {
-            var message = event && event.message ? event.message : 'Unknown JavaScript error';
-            var line = event && event.lineno ? ' (line ' + event.lineno + ')' : '';
-            var box = document.getElementById('psh-js-diagnostic');
-            if (!box) {
-                box = document.createElement('div');
-                box.id = 'psh-js-diagnostic';
-                box.style.cssText = 'position:fixed;left:8px;right:8px;top:8px;z-index:99999;background:#7f1d1d;color:#fff;padding:12px;border:2px solid #fca5a5;border-radius:10px;font:14px/1.4 monospace;white-space:pre-wrap;overflow-wrap:anywhere;';
-                document.body.appendChild(box);
-            }
-            box.textContent = 'PSH Diet JavaScript error' + line + ': ' + message;
-        });
-        window.addEventListener('unhandledrejection', function(event) {
-            var reason = event && event.reason;
-            var message = reason && reason.message ? reason.message : String(reason || 'Unknown promise rejection');
-            var box = document.getElementById('psh-js-diagnostic');
-            if (!box) {
-                box = document.createElement('div');
-                box.id = 'psh-js-diagnostic';
-                box.style.cssText = 'position:fixed;left:8px;right:8px;top:8px;z-index:99999;background:#7f1d1d;color:#fff;padding:12px;border:2px solid #fca5a5;border-radius:10px;font:14px/1.4 monospace;white-space:pre-wrap;overflow-wrap:anywhere;';
-                document.body.appendChild(box);
-            }
-            box.textContent = 'PSH Diet async JavaScript error: ' + message;
-        });
         (function() {
-            function localDateKey(date) {
-                var d = date || new Date();
-                return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-            }
-            var TODAY = localDateKey();
+            var TODAY = new Date().toISOString().split('T')[0];
             var activeDate = TODAY;
             var goalMode = 'bulk';
             var profile = JSON.parse(localStorage.getItem('pshdiet_profile')) || null;
@@ -1298,18 +1124,6 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
 
             function triggerCameraPicker() {
                 var inp = document.getElementById('camInput');
-                if (!inp) return;
-                inp.value = '';
-                if (typeof inp.showPicker === 'function') {
-                    try {
-                        inp.showPicker();
-                        return;
-                    } catch (err) {}
-                }
-                inp.click();
-            }
-            function triggerGalleryPicker() {
-                var inp = document.getElementById('galleryInput');
                 if (!inp) return;
                 inp.value = '';
                 if (typeof inp.showPicker === 'function') {
@@ -1368,7 +1182,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 for (var i = 0; i < 7; i++) {
                     var d = new Date(sunday);
                     d.setDate(sunday.getDate() + i);
-                    var key = localDateKey(d);
+                    var key = d.toISOString().split('T')[0];
                     html += '<div class="day-item ' + (key === activeDate ? 'active' : '') + '" data-date="' + key + '"><span class="d-name">' + names[d.getDay()] + '</span><div class="d-num">' + d.getDate() + '</div></div>';
                 }
                 bar.innerHTML = html;
@@ -1380,24 +1194,6 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 ensureDay(activeDate);
                 renderWeekBar();
                 renderDashboard();
-            });
-
-            function syncCurrentDay() {
-                var currentDate = localDateKey();
-                if (currentDate === TODAY) return;
-                TODAY = currentDate;
-                activeDate = TODAY;
-                ensureDay(activeDate);
-                persist();
-                renderWeekBar();
-                renderDashboard();
-                if (typeof renderHistoryView === 'function') renderHistoryView();
-            }
-            // Keep the dashboard on the new local day, including when the app stays open overnight.
-            window.setInterval(syncCurrentDay, 30000);
-            window.addEventListener('focus', syncCurrentDay);
-            document.addEventListener('visibilitychange', function() {
-                if (!document.hidden) syncCurrentDay();
             });
 
             function setModeUI(m) {
@@ -1445,10 +1241,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 var w = Number(document.getElementById('inpWeight').value);
                 var gw = Number(document.getElementById('inpGoalWeight').value);
                 var tDate = document.getElementById('inpTargetDate').value;
-                if (!h || !w || !gw || !tDate) {
-                    toast('Please fill all fields including target date');
-                    return;
-                }
+                if (!h || !w || !gw || !tDate) { toast('Please fill all fields including target date'); return; }
                 var bmi = Number((w / ((h / 100) * (h / 100))).toFixed(1));
                 var cal = Math.round(w * 32) + (goalMode === 'bulk' ? 450 : goalMode === 'cut' ? -450 : 0);
                 var prot = Math.round(gw * 2.0);
@@ -1469,8 +1262,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             function renderCalendar() {
                 if (!profile || !profile.targetDate) return;
                 var target = new Date(profile.targetDate + 'T00:00:00');
-                var now = new Date();
-                now.setHours(0, 0, 0, 0);
+                var now = new Date(TODAY + 'T00:00:00');
                 var daysLeft = Math.max(0, Math.ceil((target - now) / 86400000));
                 document.getElementById('lblTargetDate').innerText = target.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
                 document.getElementById('lblDaysLeft').innerText = daysLeft + ' days left';
@@ -1483,7 +1275,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 for (var i = 0; i < firstDay; i++) html += '<div></div>';
                 for (var d = 1; d <= totalDays; d++) {
                     var ds = y + '-' + String(m+1).padStart(2,'0') + '-' + String(d).padStart(2,'0');
-                    var cls = ds === TODAY ? 'today' : d === goalDayNum ? 'goal-day' : '';
+                    var cls = d === goalDayNum ? 'goal-day' : ds === TODAY ? 'today' : '';
                     html += '<div class="cal-d ' + cls + '">' + d + '</div>';
                 }
                 document.getElementById('targetCalGrid').innerHTML = html;
@@ -1571,11 +1363,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 var idx = Number(btn.dataset.idx), act = btn.dataset.action, day = historyData[activeDate], meal = day.meals[idx];
                 if (!meal) return;
                 if (act === 'del') {
-                    day.meals.splice(idx, 1);
-                    persist();
-                    renderDashboard();
-                    toast('Meal removed');
-                    return;
+                    day.meals.splice(idx, 1); persist(); renderDashboard(); toast('Meal removed'); return;
                 }
                 if (meal.baseCal === undefined) {
                     var oldQ = Number(meal.qty) || 1;
@@ -1586,8 +1374,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 }
                 var nextQty = Math.round(((Number(meal.qty) || 1) + (act === 'inc' ? 0.5 : -0.5)) * 10) / 10;
                 if (nextQty <= 0) {
-                    day.meals.splice(idx, 1);
-                    toast('Meal removed');
+                    day.meals.splice(idx, 1); toast('Meal removed');
                 } else {
                     meal.qty = nextQty;
                     meal.calories = Math.round(meal.baseCal * nextQty);
@@ -1596,8 +1383,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                     meal.fats = Math.round(meal.baseFat * nextQty * 10) / 10;
                     toast('Updated to ' + nextQty + 'x');
                 }
-                persist();
-                renderDashboard();
+                persist(); renderDashboard();
             });
 
             document.getElementById('waterCupsBox').addEventListener('click', function(e) {
@@ -1605,22 +1391,16 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 if (!cup) return;
                 var n = Number(cup.dataset.cup), day = historyData[activeDate];
                 day.waterCups = (day.waterCups === n) ? n - 1 : n;
-                persist();
-                renderDashboard();
+                persist(); renderDashboard();
             });
             document.getElementById('btnFillWater').addEventListener('click', function() {
-                historyData[activeDate].waterCups = 8;
-                persist();
-                renderDashboard();
-                toast('64 fl oz goal done!');
+                historyData[activeDate].waterCups = 8; persist(); renderDashboard(); toast('64 fl oz goal done!');
             });
             document.getElementById('moodList').addEventListener('click', function(e) {
                 var btn = e.target.closest('.mood-btn');
                 if (!btn) return;
                 historyData[activeDate].mood = btn.dataset.mood;
-                persist();
-                renderDashboard();
-                toast('Mood: ' + btn.dataset.mood);
+                persist(); renderDashboard(); toast('Mood: ' + btn.dataset.mood);
             });
             document.getElementById('btnLogMood').addEventListener('click', function() {
                 toast(historyData[activeDate].mood ? 'Saved: ' + historyData[activeDate].mood : 'Tap an emoji above first');
@@ -1636,6 +1416,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             }
             document.getElementById('navTracker').addEventListener('click', function() { showPage('pageTracker', 'navTracker'); });
             document.getElementById('navProgress').addEventListener('click', function() { showPage('pageHistory', 'navProgress'); });
+            document.getElementById('btnStreakBadge').addEventListener('click', function() { showPage('pageHistory', 'navProgress'); });
             document.getElementById('navRecipes').addEventListener('click', function() { openFoodSheet('forYou'); });
             document.getElementById('navFasting').addEventListener('click', openWorkoutSheet);
             document.getElementById('fabCamera').addEventListener('click', triggerCameraPicker);
@@ -1658,26 +1439,25 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 t.addEventListener('click', function() { renderSheetTab(t.dataset.tab); });
             });
             document.getElementById('qaScan').addEventListener('click', function() { closeFoodSheet(); triggerCameraPicker(); });
-            document.getElementById('qaGallery').addEventListener('click', function() { closeFoodSheet(); triggerGalleryPicker(); });
             document.getElementById('qaManual').addEventListener('click', function() { renderSheetTab('manual'); });
             document.getElementById('qaSay').addEventListener('click', function() { renderSheetTab('sayFood'); });
             document.getElementById('qaBarcode').addEventListener('click', function() { closeFoodSheet(); triggerCameraPicker(); });
 
             function renderManualForm(area, defaultName) {
-                area.innerHTML = '<div style="background:var(--surface-2); border:1px solid var(--border); padding:1rem; border-radius:16px;">' +
-                    '<div style="font-weight:800; font-size:0.95rem; margin-bottom:0.3rem;">✍️ Manual Food Entry & Quantity</div>' +
-                    '<p style="font-size:0.76rem; color:var(--muted); margin-bottom:0.8rem;">Type any food name & macros (or tap AI Auto-Fill) and adjust quantity before logging.</p>' +
+                area.innerHTML = '<div style="background:rgba(255,255,255,0.03); border:1px solid var(--border); padding:1rem; border-radius:18px;">' +
+                    '<div style="font-weight:800; font-size:0.95rem; margin-bottom:0.3rem;">✍️ Manual Food Entry</div>' +
+                    '<p style="font-size:0.74rem; color:var(--muted); margin-bottom:0.8rem;">Type any food name &amp; macros (or tap AI Fill) and adjust quantity.</p>' +
                     '<div style="display:flex; gap:0.45rem; margin-bottom:0.6rem;">' +
-                        '<input type="text" id="qlName" class="field-inp" value="' + (defaultName || '') + '" placeholder="Food Name (e.g. Paneer Tikka, Dal, Oats)" style="margin-bottom:0; flex:1;">' +
-                        '<button type="button" id="btnAiFillManual" style="background:var(--red-soft); border:1px solid rgba(239,68,68,0.4); color:var(--red); padding:0 0.75rem; border-radius:12px; font-size:0.76rem; font-weight:800; cursor:pointer; white-space:nowrap;">✦ AI Fill</button>' +
+                        '<input type="text" id="qlName" class="field-inp" value="' + (defaultName || '') + '" placeholder="Food Name (e.g. Paneer Tikka, Dal)" style="margin-bottom:0; flex:1;">' +
+                        '<button type="button" id="btnAiFillManual" style="background:var(--red-soft); border:1px solid rgba(239,68,68,0.4); color:#fca5a5; padding:0 0.78rem; border-radius:12px; font-size:0.76rem; font-weight:800; cursor:pointer; white-space:nowrap;">✦ AI Fill</button>' +
                     '</div>' +
-                    '<div style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem; margin-top:0.6rem;">' +
-                        '<input type="number" id="qlCal" class="field-inp" placeholder="Calories per 1x (kcal)" style="margin-bottom:0.5rem;">' +
-                        '<input type="number" id="qlProt" class="field-inp" placeholder="Protein per 1x (g)" style="margin-bottom:0.5rem;">' +
-                        '<input type="number" id="qlCarb" class="field-inp" placeholder="Carbs per 1x (g)" style="margin-bottom:0.5rem;">' +
-                        '<input type="number" id="qlFat" class="field-inp" placeholder="Fats per 1x (g)" style="margin-bottom:0.5rem;">' +
+                    '<div style="display:grid; grid-template-columns:1fr 1fr; gap:0.55rem; margin-top:0.6rem;">' +
+                        '<input type="number" id="qlCal" class="field-inp" placeholder="Calories per 1x" style="margin-bottom:0.5rem;">' +
+                        '<input type="number" id="qlProt" class="field-inp" placeholder="Protein (g)" style="margin-bottom:0.5rem;">' +
+                        '<input type="number" id="qlCarb" class="field-inp" placeholder="Carbs (g)" style="margin-bottom:0.5rem;">' +
+                        '<input type="number" id="qlFat" class="field-inp" placeholder="Fats (g)" style="margin-bottom:0.5rem;">' +
                     '</div>' +
-                    '<div style="display:flex; align-items:center; justify-content:space-between; background:var(--bg); border:1px solid var(--border); padding:0.55rem 0.75rem; border-radius:12px; margin:0.6rem 0 0.85rem;">' +
+                    '<div style="display:flex; align-items:center; justify-content:space-between; background:rgba(0,0,0,0.4); border:1px solid var(--border); padding:0.55rem 0.8rem; border-radius:13px; margin:0.55rem 0 0.85rem;">' +
                         '<span style="font-size:0.82rem; color:var(--muted); font-weight:700;">Quantity:</span>' +
                         '<div class="stepper-box" style="margin-top:0;">' +
                             '<button type="button" class="step-btn" id="manQtyDec">−</button>' +
@@ -1685,21 +1465,17 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                             '<button type="button" class="step-btn" id="manQtyInc">+</button>' +
                         '</div>' +
                     '</div>' +
-                    '<button type="button" id="btnPreviewManual" class="btn-soft-red" style="margin-top:0; margin-bottom:0.6rem;">Adjust & Preview Item</button>' +
-                    '<button type="button" id="btnSubmitQuick" class="btn-primary">+ Save & Log to Daily Tracker</button>' +
+                    '<button type="button" id="btnPreviewManual" class="btn-soft-red" style="margin-top:0; margin-bottom:0.6rem;">Adjust &amp; Preview Item</button>' +
+                    '<button type="button" id="btnSubmitQuick" class="btn-primary">+ Save &amp; Log Meal</button>' +
                 '</div>';
 
                 var manQty = 1;
-                function syncManQty() {
-                    document.getElementById('manQtyLabel').innerText = manQty + 'x';
-                }
+                function syncManQty() { document.getElementById('manQtyLabel').innerText = manQty + 'x'; }
                 document.getElementById('manQtyDec').addEventListener('click', function() {
-                    manQty = Math.max(0.5, Math.round((manQty - 0.5) * 10) / 10);
-                    syncManQty();
+                    manQty = Math.max(0.5, Math.round((manQty - 0.5) * 10) / 10); syncManQty();
                 });
                 document.getElementById('manQtyInc').addEventListener('click', function() {
-                    manQty = Math.round((manQty + 0.5) * 10) / 10;
-                    syncManQty();
+                    manQty = Math.round((manQty + 0.5) * 10) / 10; syncManQty();
                 });
 
                 document.getElementById('btnAiFillManual').addEventListener('click', async function() {
@@ -1709,8 +1485,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                     fillBtn.innerText = '...';
                     try {
                         var res = await safeFetch('/parse_text_food', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
+                            method: 'POST', headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ text: nm })
                         });
                         var data = await res.json();
@@ -1722,9 +1497,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                             document.getElementById('qlFat').value = first.fats || 0;
                             toast('AI filled macros for ' + nm);
                         }
-                    } catch (e) {
-                        toast('Could not auto-fill — enter macros manually');
-                    }
+                    } catch (e) { toast('Could not auto-fill — enter macros manually'); }
                     fillBtn.innerText = '✦ AI Fill';
                 });
 
@@ -1734,24 +1507,17 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                     var prot = Number(document.getElementById('qlProt').value || 0);
                     var carb = Number(document.getElementById('qlCarb').value || 0);
                     var fat = Number(document.getElementById('qlFat').value || 0);
-                    if (!name || cal <= 0) {
-                        toast('Enter food name and calories');
-                        return null;
-                    }
+                    if (!name || cal <= 0) { toast('Enter food name and calories'); return null; }
                     return { name: name, calories: cal, protein: prot, carbs: carb, fats: fat, qty: manQty };
                 }
 
                 document.getElementById('btnPreviewManual').addEventListener('click', function() {
-                    var it = readManualItem();
-                    if (it) openMultiAdjuster([it]);
+                    var it = readManualItem(); if (it) openMultiAdjuster([it]);
                 });
-
                 document.getElementById('btnSubmitQuick').addEventListener('click', function() {
-                    var it = readManualItem();
-                    if (!it) return;
+                    var it = readManualItem(); if (!it) return;
                     customFoods.unshift({ name: it.name, calories: it.calories, protein: it.protein, carbs: it.carbs, fats: it.fats });
-                    pushMeal(it, it.qty);
-                    closeFoodSheet();
+                    pushMeal(it, it.qty); closeFoodSheet();
                 });
             }
 
@@ -1759,10 +1525,9 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 document.querySelectorAll('.tab-opt').forEach(function(t) { t.classList.toggle('active', t.dataset.tab === tab); });
                 var area = document.getElementById('sheetListArea');
                 if (tab === 'forYou') drawPresetList(customFoods.concat(DEFAULT_FOODS));
-                else if (tab === 'manual') {
-                    renderManualForm(area, document.getElementById('foodSearch').value.trim());
-                } else if (tab === 'myFood') {
-                    if (!customFoods.length) area.innerHTML = '<p style="text-align:center; color:var(--muted); font-size:0.84rem; padding:1rem 0;">No custom foods yet. Use Manual Add to save one.</p>';
+                else if (tab === 'manual') renderManualForm(area, document.getElementById('foodSearch').value.trim());
+                else if (tab === 'myFood') {
+                    if (!customFoods.length) area.innerHTML = '<p style="text-align:center; color:var(--muted); font-size:0.84rem; padding:1.2rem 0;">No custom foods yet. Use Manual Add to save one.</p>';
                     else drawPresetList(customFoods);
                 } else if (tab === 'history') {
                     var past = [];
@@ -1777,13 +1542,12 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                             });
                         });
                     });
-                    if (!past.length) area.innerHTML = '<p style="text-align:center; color:var(--muted); font-size:0.84rem; padding:1rem 0;">No meal history yet.</p>';
+                    if (!past.length) area.innerHTML = '<p style="text-align:center; color:var(--muted); font-size:0.84rem; padding:1.2rem 0;">No meal history yet.</p>';
                     else drawPresetList(past.slice(-12).reverse());
                 } else if (tab === 'sayFood') {
-                    area.innerHTML = '<div style="background:var(--surface-2); border:1px solid var(--border); padding:1rem; border-radius:16px;"><div style="font-weight:800; font-size:0.95rem; margin-bottom:0.3rem;">🎙️ Describe Any Food</div><p style="font-size:0.78rem; color:var(--muted); margin-bottom:0.8rem;">AI finds any food you type and lets you adjust the quantity of each item.</p><input type="text" id="sayInp" class="field-inp" placeholder="e.g. 2 paneer paratha with 1 cup curd" style="margin-bottom:0.7rem;"><button type="button" id="btnRunSay" class="btn-primary">Find Food & Adjust Quantity</button></div>';
+                    area.innerHTML = '<div style="background:rgba(255,255,255,0.03); border:1px solid var(--border); padding:1rem; border-radius:18px;"><div style="font-weight:800; font-size:0.95rem; margin-bottom:0.3rem;">🎙️ Describe Any Food</div><p style="font-size:0.76rem; color:var(--muted); margin-bottom:0.8rem;">AI finds any food you type and lets you adjust the quantity of each item.</p><input type="text" id="sayInp" class="field-inp" placeholder="e.g. 2 paneer paratha with 1 cup curd" style="margin-bottom:0.7rem;"><button type="button" id="btnRunSay" class="btn-primary">Find Food &amp; Adjust Quantity</button></div>';
                     document.getElementById('btnRunSay').addEventListener('click', function() {
-                        var q = document.getElementById('sayInp').value.trim();
-                        if (q) runTextFoodAI(q);
+                        var q = document.getElementById('sayInp').value.trim(); if (q) runTextFoodAI(q);
                     });
                 }
             }
@@ -1794,13 +1558,13 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 var area = document.getElementById('sheetListArea');
                 var html = '';
                 if (query.trim().length > 0) {
-                    html += '<div class="preset-card" style="border-color:rgba(239,68,68,0.45); background:rgba(239,68,68,0.08);" id="aiSearchRow"><div><div style="font-weight:800; font-size:0.88rem;">✦ AI Find Any Food: "' + query + '"</div><div style="font-size:0.74rem; color:var(--muted);">Look up nutrition & adjust quantity</div></div><button type="button" class="add-circle" style="background:var(--red); color:#fff;">&rarr;</button></div>';
+                    html += '<div class="preset-card" style="border-color:rgba(239,68,68,0.45); background:rgba(239,68,68,0.1);" id="aiSearchRow"><div><div style="font-weight:800; font-size:0.88rem;">✦ AI Find Any Food: "' + query + '"</div><div style="font-size:0.73rem; color:var(--muted);">Look up nutrition &amp; adjust quantity</div></div><button type="button" class="add-circle" style="background:var(--red); color:#fff;">&rarr;</button></div>';
                 }
                 if (list.length === 0 && query.trim().length > 0) {
                     html += '<p style="text-align:center; color:var(--muted); font-size:0.8rem; padding:0.5rem 0;">Not in saved list — tap <strong>AI Find</strong> above to look up "' + query + '".</p>';
                 }
                 html += list.map(function(item, i) {
-                    return '<div class="preset-card" data-pidx="' + i + '"><div style="flex:1; cursor:pointer;"><div style="font-weight:700; font-size:0.88rem;">' + item.name + '</div><div style="font-size:0.74rem; color:var(--muted); margin-top:0.15rem;"><span style="color:var(--red);">✔</span> ' + item.calories + ' kcal • P: ' + item.protein + 'g • C: ' + item.carbs + 'g • F: ' + item.fats + 'g</div></div><button type="button" class="add-circle">+</button></div>';
+                    return '<div class="preset-card" data-pidx="' + i + '"><div style="flex:1; cursor:pointer;"><div style="font-weight:700; font-size:0.88rem;">' + item.name + '</div><div style="font-size:0.73rem; color:var(--muted); margin-top:0.15rem;"><span style="color:var(--red);">✔</span> ' + item.calories + ' kcal • P: ' + item.protein + 'g • C: ' + item.carbs + 'g • F: ' + item.fats + 'g</div></div><button type="button" class="add-circle">+</button></div>';
                 }).join('');
                 area.innerHTML = html;
                 var aiRow = document.getElementById('aiSearchRow');
@@ -1808,8 +1572,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             }
 
             document.getElementById('sheetListArea').addEventListener('click', function(e) {
-                var card = e.target.closest('[data-pidx]');
-                if (!card) return;
+                var card = e.target.closest('[data-pidx]'); if (!card) return;
                 var item = visiblePresets[Number(card.dataset.pidx)];
                 if (item) openMultiAdjuster([item]);
             });
@@ -1819,7 +1582,6 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 if (!q) { toast('Type any food name to search'); return; }
                 runTextFoodAI(q);
             }
-
             document.getElementById('foodSearch').addEventListener('input', function(e) {
                 var q = e.target.value;
                 document.getElementById('btnClearSearch').style.display = q.length > 0 ? 'block' : 'none';
@@ -1829,10 +1591,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 drawPresetList(filtered, q);
             });
             document.getElementById('foodSearch').addEventListener('keydown', function(e) {
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    runSearchQuery();
-                }
+                if (e.key === 'Enter') { e.preventDefault(); runSearchQuery(); }
             });
             document.getElementById('btnSearchGo').addEventListener('click', runSearchQuery);
             document.getElementById('btnClearSearch').addEventListener('click', function() {
@@ -1853,8 +1612,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                     calories: Math.round(bCal * q), protein: Math.round(bProt * q * 10) / 10,
                     carbs: Math.round(bCarb * q * 10) / 10, fats: Math.round(bFat * q * 10) / 10
                 });
-                persist();
-                renderDashboard();
+                persist(); renderDashboard();
                 if (!silent) toast('Logged ' + q + 'x ' + item.name + '!');
             }
 
@@ -1873,7 +1631,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 pendingItems = items.map(function(it) {
                     return { name: it.name, calories: Number(it.calories || 0), protein: Number(it.protein || 0), carbs: Number(it.carbs || 0), fats: Number(it.fats || 0), qty: Number(it.qty || 1) };
                 });
-                openModal(pendingItems.length > 1 ? 'Adjust ' + pendingItems.length + ' Food Quantities' : 'Adjust Quantity • ' + pendingItems[0].name, false);
+                openModal(pendingItems.length > 1 ? 'Adjust ' + pendingItems.length + ' Foods' : 'Adjust Quantity • ' + pendingItems[0].name, false);
                 drawPendingItems();
             }
 
@@ -1882,18 +1640,15 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 var rows = pendingItems.map(function(it, idx) {
                     var c = Math.round(it.calories * it.qty), p = Math.round(it.protein * it.qty * 10) / 10, cb = Math.round(it.carbs * it.qty * 10) / 10, f = Math.round(it.fats * it.qty * 10) / 10;
                     tCal += c; tProt += p; tCarb += cb; tFat += f;
-                    return '<div style="background:var(--surface-2); border:1px solid var(--border); border-radius:14px; padding:0.85rem; margin-bottom:0.65rem;"><div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.5rem;"><div><div style="font-weight:800; font-size:0.92rem;">' + it.name + '</div><div style="font-size:0.74rem; color:var(--muted); margin-top:0.15rem;"><strong style="color:var(--red);">' + c + ' kcal</strong> • P: ' + p + 'g • C: ' + cb + 'g • F: ' + f + 'g</div></div><div class="stepper-box" style="margin-top:0;"><button type="button" class="step-btn" data-pact="dec" data-pidx="' + idx + '">−</button><span style="font-size:0.82rem; font-weight:800; min-width:34px; text-align:center;">' + it.qty + 'x</span><button type="button" class="step-btn" data-pact="inc" data-pidx="' + idx + '">+</button></div></div></div>';
+                    return '<div style="background:rgba(255,255,255,0.04); border:1px solid var(--border); border-radius:16px; padding:0.9rem; margin-bottom:0.65rem;"><div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.5rem;"><div><div style="font-weight:800; font-size:0.92rem;">' + it.name + '</div><div style="font-size:0.74rem; color:var(--muted); margin-top:0.15rem;"><strong style="color:var(--red);">' + c + ' kcal</strong> • P: ' + p + 'g • C: ' + cb + 'g • F: ' + f + 'g</div></div><div class="stepper-box" style="margin-top:0;"><button type="button" class="step-btn" data-pact="dec" data-pidx="' + idx + '">−</button><span style="font-size:0.82rem; font-weight:800; min-width:34px; text-align:center;">' + it.qty + 'x</span><button type="button" class="step-btn" data-pact="inc" data-pidx="' + idx + '">+</button></div></div></div>';
                 }).join('');
                 var body = document.getElementById('modalContent');
-                body.innerHTML = '<p style="font-size:0.78rem; color:var(--muted); margin-bottom:0.45rem;">AI nutrition values are estimates; portion size, recipe and added oil/ghee can change them.</p><p style="font-size:0.78rem; color:var(--muted); margin-bottom:0.75rem;">Adjust each food quantity (− / +) before logging to your daily tracker:</p><div id="pendingListWrap">' + rows + '</div><div style="display:grid; grid-template-columns:repeat(4,1fr); gap:0.5rem; text-align:center; background:#18181d; border:1px solid rgba(239,68,68,0.3); padding:0.75rem; border-radius:12px; margin:0.85rem 0 1rem;"><div><div style="font-size:0.68rem; color:var(--muted);">Total Cal</div><strong>' + Math.round(tCal) + '</strong></div><div><div style="font-size:0.68rem; color:var(--muted);">Protein</div><strong style="color:var(--red);">' + (Math.round(tProt*10)/10) + 'g</strong></div><div><div style="font-size:0.68rem; color:var(--muted);">Carbs</div><strong>' + (Math.round(tCarb*10)/10) + 'g</strong></div><div><div style="font-size:0.68rem; color:var(--muted);">Fats</div><strong>' + (Math.round(tFat*10)/10) + 'g</strong></div></div><button type="button" id="btnConfirmPending" class="btn-primary">+ Log ' + pendingItems.length + ' Item' + (pendingItems.length > 1 ? 's' : '') + ' (' + Math.round(tCal) + ' kcal)</button>';
+                body.innerHTML = '<p style="font-size:0.76rem; color:var(--muted); margin-bottom:0.75rem;">Adjust each food quantity (− / +) before logging:</p><div id="pendingListWrap">' + rows + '</div><div style="display:grid; grid-template-columns:repeat(4,1fr); gap:0.5rem; text-align:center; background:rgba(239,68,68,0.08); border:1px solid rgba(239,68,68,0.3); padding:0.8rem; border-radius:14px; margin:0.85rem 0 1rem;"><div><div style="font-size:0.68rem; color:var(--muted);">Total Cal</div><strong>' + Math.round(tCal) + '</strong></div><div><div style="font-size:0.68rem; color:var(--muted);">Protein</div><strong style="color:var(--red);">' + (Math.round(tProt*10)/10) + 'g</strong></div><div><div style="font-size:0.68rem; color:var(--muted);">Carbs</div><strong>' + (Math.round(tCarb*10)/10) + 'g</strong></div><div><div style="font-size:0.68rem; color:var(--muted);">Fats</div><strong>' + (Math.round(tFat*10)/10) + 'g</strong></div></div><button type="button" id="btnConfirmPending" class="btn-primary">+ Log ' + pendingItems.length + ' Item' + (pendingItems.length > 1 ? 's' : '') + ' (' + Math.round(tCal) + ' kcal)</button>';
                 document.getElementById('pendingListWrap').addEventListener('click', function(e) {
-                    var btn = e.target.closest('[data-pact]');
-                    if (!btn) return;
+                    var btn = e.target.closest('[data-pact]'); if (!btn) return;
                     var idx = Number(btn.dataset.pidx), next = Math.round((pendingItems[idx].qty + (btn.dataset.pact === 'inc' ? 0.5 : -0.5)) * 10) / 10;
-                    if (next <= 0) {
-                        pendingItems.splice(idx, 1);
-                        if (!pendingItems.length) { closeModal(); return; }
-                    } else pendingItems[idx].qty = next;
+                    if (next <= 0) { pendingItems.splice(idx, 1); if (!pendingItems.length) { closeModal(); return; } }
+                    else pendingItems[idx].qty = next;
                     drawPendingItems();
                 });
                 document.getElementById('btnConfirmPending').addEventListener('click', function() {
@@ -1908,8 +1663,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 openModal('Finding "' + text + '"...', true);
                 try {
                     var res = await safeFetch('/parse_text_food', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ text: text })
                     }, function() {
                         document.getElementById('modalContent').innerHTML = '<p style="text-align:center; font-size:0.8rem; color:#fca5a5;">Slow internet connection — still looking up food...</p>';
@@ -1924,8 +1678,6 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 }
             }
 
-            // Compress every captured/selected photo on the device before uploading it.
-            // The original camera image is never sent to the server.
             function compressFoodPhoto(file) {
                 return new Promise(function(resolve, reject) {
                     var reader = new FileReader();
@@ -1941,10 +1693,8 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                                 canvas.width = Math.max(1, Math.round(img.width * scale));
                                 canvas.height = Math.max(1, Math.round(img.height * scale));
                                 var ctx = canvas.getContext('2d', { alpha: false });
-                                ctx.fillStyle = '#ffffff';
-                                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                                ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
                                 ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-                                // Try progressively lower JPEG quality; reduce dimensions if needed.
                                 for (var attempt = 0; attempt < 8; attempt++) {
                                     blob = await new Promise(function(done) { canvas.toBlob(done, 'image/jpeg', quality); });
                                     if (blob && blob.size <= 450 * 1024) break;
@@ -1971,7 +1721,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 });
             }
 
-            async function handleFoodPhotoChange(e) {
+            document.getElementById('camInput').addEventListener('change', async function(e) {
                 var file = e.target.files && e.target.files[0];
                 if (!file) return;
                 openModal('Compressing Photo...', true);
@@ -1982,8 +1732,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                     document.getElementById('modalHeadTitle').innerText = 'AI Identifying Food...';
                     document.getElementById('modalContent').innerHTML = '<p style="text-align:center;font-size:0.78rem;color:var(--muted);">Photo optimized: ' + before + ' KB → ' + after + ' KB</p>';
                     safeFetch('/scan_food', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ image: compressed.dataUrl })
                     }, function() {
                         document.getElementById('modalContent').innerHTML = '<p style="text-align:center; font-size:0.82rem; color:#fca5a5;">⚠️ Slow internet connection — AI is identifying your food, please wait...</p>';
@@ -2004,12 +1753,8 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 } catch (err) {
                     document.getElementById('modalSpinner').style.display = 'none';
                     document.getElementById('modalContent').innerHTML = '<p style="color:var(--red);font-size:0.85rem;">' + String(err.message || 'Could not prepare photo.') + '</p>';
-                } finally {
-                    e.target.value = '';
-                }
-            }
-            document.getElementById('camInput').addEventListener('change', handleFoodPhotoChange);
-            document.getElementById('galleryInput').addEventListener('change', handleFoodPhotoChange);
+                } finally { e.target.value = ''; }
+            });
 
             function openWorkoutSheet() {
                 openModal('🔥 Log Burned Calories', false);
@@ -2017,11 +1762,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 document.getElementById('btnSaveWk').addEventListener('click', function() {
                     var kcal = Number(document.getElementById('inpWkCal').value || 0);
                     if (kcal > 0) {
-                        historyData[activeDate].burned += kcal;
-                        persist();
-                        renderDashboard();
-                        closeModal();
-                        toast('+' + kcal + ' kcal burned added!');
+                        historyData[activeDate].burned += kcal; persist(); renderDashboard(); closeModal(); toast('+' + kcal + ' kcal burned added!');
                     }
                 });
             }
@@ -2035,30 +1776,23 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                     var p = Math.round(d.meals.reduce(function(s, m) { return s + (Number(m.protein) || 0); }, 0) * 10) / 10;
                     var c = Math.round(d.meals.reduce(function(s, m) { return s + (Number(m.carbs) || 0); }, 0) * 10) / 10;
                     var f = Math.round(d.meals.reduce(function(s, m) { return s + (Number(m.fats) || 0); }, 0) * 10) / 10;
-                    return '<div class="panel"><div style="display:flex; justify-content:space-between; align-items:center; padding-bottom:0.5rem; margin-bottom:0.6rem; border-bottom:1px solid var(--border);"><strong>' + (date === TODAY ? 'Today (' + date + ')' : date) + '</strong><strong style="color:var(--red);">' + cal + ' kcal</strong></div><div style="display:flex; justify-content:space-between; font-size:0.8rem; color:var(--muted); margin-bottom:0.6rem;"><span>Protein: <strong style="color:#fff;">' + p + 'g</strong></span><span>Carbs: <strong style="color:#fff;">' + c + 'g</strong></span><span>Fats: <strong style="color:#fff;">' + f + 'g</strong></span></div>' + (!d.meals.length ? '<div style="font-size:0.78rem; color:var(--muted);">No meals logged</div>' : d.meals.map(function(m) { return '<div style="font-size:0.82rem; padding:0.25rem 0;">• ' + (m.qty || 1) + 'x ' + m.name + ' (' + m.calories + ' kcal, ' + m.protein + 'g P)</div>'; }).join('')) + '</div>';
+                    return '<div class="panel"><div style="display:flex; justify-content:space-between; align-items:center; padding-bottom:0.55rem; margin-bottom:0.6rem; border-bottom:1px solid var(--border);"><strong>' + (date === TODAY ? 'Today (' + date + ')' : date) + '</strong><strong style="color:var(--red);">' + cal + ' kcal</strong></div><div style="display:flex; justify-content:space-between; font-size:0.78rem; color:var(--muted); margin-bottom:0.6rem;"><span>Protein: <strong style="color:#fff;">' + p + 'g</strong></span><span>Carbs: <strong style="color:#fff;">' + c + 'g</strong></span><span>Fats: <strong style="color:#fff;">' + f + 'g</strong></span></div>' + (!d.meals.length ? '<div style="font-size:0.78rem; color:var(--muted);">No meals logged</div>' : d.meals.map(function(m) { return '<div style="font-size:0.82rem; padding:0.25rem 0;">• ' + (m.qty || 1) + 'x ' + m.name + ' (' + m.calories + ' kcal, ' + m.protein + 'g P)</div>'; }).join('')) + '</div>';
                 }).join('');
             }
             document.getElementById('btnResetAll').addEventListener('click', function() {
-                historyData = {};
-                ensureDay(TODAY);
-                activeDate = TODAY;
-                persist();
-                renderWeekBar();
-                renderDashboard();
-                renderHistoryView();
-                toast('All history reset to 0');
+                historyData = {}; ensureDay(TODAY); activeDate = TODAY; persist();
+                renderWeekBar(); renderDashboard(); renderHistoryView(); toast('All history reset to 0');
             });
 
             function formatReply(txt) {
                 return txt.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-                    .replace(/###\\s*(.+)/g, '<div style="font-weight:800; color:var(--red); margin:0.55rem 0 0.25rem;">$1</div>')
+                    .replace(/###\s*(.+)/g, '<div style="font-weight:800; color:var(--red); margin:0.55rem 0 0.25rem;">$1</div>')
                     .replace(/\*\*(.+?)\*\*/g, '<strong style="color:#fff;">$1</strong>')
                     .replace(/^\*\s+(.+)/gm, '<div style="padding-left:0.75rem; margin:0.2rem 0;">• $1</div>')
-                    .replace(/\\n/g, '<br>');
+                    .replace(/\n/g, '<br>');
             }
             function drawChat() {
-                var box = document.getElementById('chatStream');
-                if (!box) return;
+                var box = document.getElementById('chatStream'); if (!box) return;
                 box.innerHTML = chatHistory.map(function(m) {
                     if (m.role === 'user') return '<div class="msg-user">' + m.text + '</div>';
                     if (m.role === 'typing') return '<div class="msg-ai">Thinking...</div>';
@@ -2068,14 +1802,12 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             }
             async function sendChat(msgText) {
                 var inp = document.getElementById('coachInp'), q = (msgText || inp.value).trim();
-                if (!q) return;
-                inp.value = '';
+                if (!q) return; inp.value = '';
                 chatHistory.push({ role: 'user', text: q }, { role: 'typing', text: '' });
                 drawChat();
                 try {
                     var res = await safeFetch('/coach_chat', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ message: q, profile: profile, todayMeals: historyData[activeDate].meals })
                     }, function() {
                         chatHistory = chatHistory.filter(function(m) { return m.role !== 'typing'; });
@@ -2098,13 +1830,12 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                     var nm = profile ? profile.name : 'Athlete';
                     var md = profile ? (profile.goalMode || 'bulk').toUpperCase() : 'BULK';
                     var cl = profile ? profile.goalCal : 0;
-                    chatHistory.push({ role: 'ai', text: 'Hey **' + nm + '**! I’m your PSH nutrition assistant. Ask me about your meals, food choices or nutrition today.' });
+                    chatHistory.push({ role: 'ai', text: 'Hey **' + nm + '**! Your **' + md + '** target is **' + cl + ' kcal/day**. Ask me what to eat next to hit your remaining protein and calories.' });
                 }
-                document.getElementById('modalContent').innerHTML = '<div class="coach-banner"><div class="coach-icon">✦</div><div><div style="font-weight:850; font-size:0.96rem;">PSH AI Coach</div><div style="font-size:0.74rem; color:var(--muted); margin-top:2px;">Nutrition help, without the long lectures</div></div><div style="margin-left:auto; color:#4ade80; font-size:0.7rem; font-weight:800;">● READY</div></div><div class="chat-box" id="chatStream"></div><div style="font-size:0.68rem; color:var(--muted); font-weight:800; letter-spacing:.08em; margin:0 0 .45rem .15rem;">QUICK ASK</div><div class="chips-scroll" id="coachChips"><button type="button" class="chip-btn" data-q="Give me a quick summary of my meals today.">Today’s meals</button><button type="button" class="chip-btn" data-q="Suggest a balanced meal idea.">Meal ideas</button><button type="button" class="chip-btn" data-q="What are some good protein-rich foods?">Protein foods</button></div><div style="display:flex; gap:0.55rem; align-items:center;"><input type="text" id="coachInp" placeholder="Message your coach..." autocomplete="off"><button type="button" id="btnSendCoach" aria-label="Send message">Send</button></div>';
+                document.getElementById('modalContent').innerHTML = '<div class="coach-banner"><div class="coach-icon">✦</div><div><div style="font-weight:800; font-size:0.92rem;">PSH AI Nutritionist</div><div style="font-size:0.74rem; color:#fca5a5;">● Online • Synced with today\'s macros</div></div></div><div class="chat-box" id="chatStream"></div><div class="chips-scroll" id="coachChips"><button type="button" class="chip-btn" data-q="How am I doing on my macros today?">📊 Check my macros</button><button type="button" class="chip-btn" data-q="Suggest a high-protein meal for my remaining calories">🍗 High-protein meal</button><button type="button" class="chip-btn" data-q="Am I on track for my goal weight date?">📅 Goal weight pace</button></div><div style="display:flex; gap:0.5rem;"><input type="text" id="coachInp" placeholder="Ask your AI Coach..." style="flex:1; background:rgba(0,0,0,0.45); border:1px solid var(--border); color:#fff; padding:0.78rem 1rem; border-radius:999px; outline:none; font-size:0.88rem;"><button type="button" id="btnSendCoach" style="background:linear-gradient(135deg,#ef4444,#b91c1c); color:#fff; border:none; padding:0 1.25rem; border-radius:999px; font-weight:800; cursor:pointer;">Send</button></div>';
                 drawChat();
                 document.getElementById('coachChips').addEventListener('click', function(e) {
-                    var c = e.target.closest('[data-q]');
-                    if (c) sendChat(c.dataset.q);
+                    var c = e.target.closest('[data-q]'); if (c) sendChat(c.dataset.q);
                 });
                 document.getElementById('btnSendCoach').addEventListener('click', function() { sendChat(); });
                 document.getElementById('coachInp').addEventListener('keydown', function(e) { if (e.key === 'Enter') sendChat(); });
@@ -2112,120 +1843,11 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
 
             if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
             if (!profile || !profile.name) openSetup(profile);
-            else {
-                renderWeekBar();
-                renderDashboard();
-            }
+            else { renderWeekBar(); renderDashboard(); }
         })();
     </script>
-    <div style="max-width:520px;margin:1.5rem auto;padding:0 1rem 1rem;text-align:center;font-size:.78rem;color:#a1a1aa;"><a href="/privacy" style="color:#fca5a5;text-decoration:underline;">Privacy & Data Information</a></div>
 </body>
-</html>'''
-
-def find_user_by_id(user_id):
-    conn = db_connect()
-    try:
-        row = db_execute(conn, 'SELECT id, username, display_name, password_hash, is_active FROM users WHERE id=%s', (user_id,)).fetchone()
-        return UserRecord(row) if row else None
-    finally:
-        conn.close()
-
-@app.route('/api/auth/status', methods=['GET'])
-def auth_status():
-    if not app.secret_key:
-        return jsonify({'authenticated': False, 'mode': 'guest'})
-    user_id = session.get('user_id')
-    if not user_id or not _database_url:
-        return jsonify({'authenticated': False, 'mode': 'guest'})
-    try:
-        user = find_user_by_id(user_id)
-    except Exception:
-        app.logger.exception('Account status lookup failed')
-        return jsonify({'authenticated': False, 'mode': 'guest'})
-    if not user or not user.is_active:
-        session.clear()
-        return jsonify({'authenticated': False, 'mode': 'guest'})
-    return jsonify({'authenticated': True, 'mode': 'account', 'user': user.public_dict()})
-
-@app.route('/api/auth/register', methods=['POST'])
-@rate_limit(5, 300, shared=True)
-def auth_register():
-    if not app.secret_key:
-        return jsonify({'error': 'Account security is not configured. Guest mode is still available.'}), 503
-    if not _database_url:
-        return jsonify({'error': 'Account publishing is not configured yet. Guest mode is still available.'}), 503
-    data = request.get_json(silent=True)
-    if not isinstance(data, dict):
-        return jsonify({'error': 'Please send a valid JSON request.'}), 400
-    username = str(data.get('username', '')).strip().lower()
-    display_name = str(data.get('display_name', '')).strip()
-    password = data.get('password', '')
-    if not re.fullmatch(r'[a-z0-9_]{3,24}', username):
-        return jsonify({'error': 'Username must be 3–24 characters using letters, numbers or underscores.'}), 400
-    if not display_name or len(display_name) > 60:
-        return jsonify({'error': 'Display name must be 1–60 characters.'}), 400
-    if not isinstance(password, str) or len(password) < 12 or len(password) > 128:
-        return jsonify({'error': 'Password must be between 12 and 128 characters.'}), 400
-    conn = None
-    try:
-        conn = db_connect()
-        db_execute(conn, 'INSERT INTO users (username, display_name, password_hash) VALUES (%s, %s, %s)',
-                   (username, display_name, generate_password_hash(password, method='scrypt')))
-        conn.commit()
-        row = db_execute(conn, 'SELECT id, username, display_name, password_hash, is_active FROM users WHERE username=%s', (username,)).fetchone()
-        user = UserRecord(row)
-    except Exception as exc:
-        if conn is not None:
-            conn.rollback()
-        if 'unique' in str(exc).lower() or 'duplicate' in str(exc).lower():
-            return jsonify({'error': 'That username is already taken.'}), 409
-        app.logger.exception('Account registration failed')
-        return jsonify({'error': 'Account services are temporarily unavailable. Please try again.'}), 503
-    finally:
-        if conn is not None:
-            conn.close()
-    session.clear()
-    session['user_id'] = user.id
-    session.permanent = True
-    return jsonify({'created': True, 'user': user.public_dict()}), 201
-
-@app.route('/api/auth/login', methods=['POST'])
-@rate_limit(8, 300, shared=True)
-def auth_login():
-    if not app.secret_key:
-        return jsonify({'error': 'Account security is not configured. Guest mode is still available.'}), 503
-    if not _database_url:
-        return jsonify({'error': 'Account publishing is not configured yet. Guest mode is still available.'}), 503
-    data = request.get_json(silent=True)
-    if not isinstance(data, dict):
-        return jsonify({'error': 'Please send a valid JSON request.'}), 400
-    username = str(data.get('username', '')).strip().lower()
-    password = data.get('password', '')
-    if not isinstance(password, str) or len(password) > 128:
-        return jsonify({'error': 'Invalid username or password.'}), 401
-    try:
-        conn = db_connect()
-        try:
-            row = db_execute(conn, 'SELECT id, username, display_name, password_hash, is_active FROM users WHERE username=%s', (username,)).fetchone()
-        finally:
-            conn.close()
-    except Exception:
-        app.logger.exception('Account login database lookup failed')
-        return jsonify({'error': 'Account services are temporarily unavailable. Please try again.'}), 503
-    user = UserRecord(row) if row else None
-    if not user or not user.is_active or not check_password_hash(user.password_hash, password):
-        return jsonify({'error': 'Invalid username or password.'}), 401
-    session.clear()
-    session['user_id'] = user.id
-    session.permanent = True
-    return jsonify({'authenticated': True, 'user': user.public_dict()})
-
-@app.route('/api/auth/logout', methods=['POST'])
-def auth_logout():
-    if not app.secret_key:
-        return jsonify({'logged_out': True})
-    session.clear()
-    return jsonify({'logged_out': True})
+</html>"""
 
 @app.route('/')
 def index():
@@ -2238,7 +1860,7 @@ def manifest():
         "short_name": "PSH Diet",
         "start_url": "/",
         "display": "standalone",
-        "background_color": "#09090b",
+        "background_color": "#070709",
         "theme_color": "#ef4444",
         "icons": [
             {
@@ -2249,155 +1871,93 @@ def manifest():
         ]
     })
 
+@app.route('/.well-known/assetlinks.json')
+def assetlinks():
+    return jsonify([
+        {
+            "relation": ["delegate_permission/common.handle_all_urls"],
+            "target": {
+                "namespace": "android_app",
+                "package_name": "com.onrender.diet_counter.twa",
+                "sha256_cert_fingerprints": [
+                    "4A:C2:DF:43:56:2C:54:A0:83:9D:15:7A:4A:BA:94:C1:39:03:FD:07:52:E4:FB:41:C2:33:A9:A1:BE:D2:20:BD"
+                ]
+            }
+        }
+    ])
+
 @app.route('/sw.js')
 def service_worker():
     js = "self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(clients.claim()));self.addEventListener('fetch',e=>{});"
     return js, 200, {'Content-Type': 'application/javascript'}
 
-@app.route('/privacy')
-def privacy_policy():
-    html = """<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='theme-color' content='#09090b'><title>PSH Diet Privacy</title><style>body{margin:0;background:#09090b;color:#fafafa;font:16px/1.6 system-ui,sans-serif}main{max-width:760px;margin:36px auto;padding:24px}h1,h2{line-height:1.2}h2{margin-top:28px;color:#fca5a5}a{color:#fca5a5}p,li{color:#d4d4d8}</style></head><body><main><h1>PSH Diet — Privacy & Data Information</h1><p><strong>Last updated: 10 December 2026</strong></p><p>PSH Diet is a nutrition tracking web app. This page explains what information the app handles and where it is stored.</p><h2>Information stored on your device</h2><p>Your profile, food log, custom foods and history are stored in your browser's local storage on the device you use. They are not automatically synced to a PSH Diet account or across devices. Anyone with access to your unlocked device or browser profile may be able to view this information.</p><h2>Information sent for AI features</h2><p>When you use AI food text analysis, AI Coach or food-photo analysis, the relevant text, profile/meal context, or selected food image is sent to the PSH Diet server. The server sends the required prompt or image to the Google Gemini API to generate a response. Do not submit information you do not want processed by these services. The Gemini API provider's terms and privacy documentation also apply to that processing.</p><h2>Photos</h2><p>Food photos submitted for analysis are processed in memory by the server and are not intentionally saved as user photo files by PSH Diet. Avoid including faces, addresses, documents or other unrelated personal information in food photos.</p><h2>Service and security data</h2><p>The hosting provider may process technical information such as IP address, request time and error logs to operate and protect the service. Personal tracking remains available in guest mode. Optional username/password accounts are intended for community publishing and require server-side database configuration. Use a unique password and do not reuse passwords from other services.</p><h2>Your choices and deletion</h2><ul><li>You can clear PSH Diet's locally stored information by clearing this site's data/storage in your browser settings.</li><li>Clearing browser data may permanently erase your locally stored food history and profile. Export or otherwise save anything you need first, if an export feature is available.</li><li>You can avoid sending information to AI services by not using the AI features.</li></ul><h2>Children and sensitive information</h2><p>Do not use PSH Diet to submit highly sensitive personal information. If you are under the age required by the applicable service terms, use the service only with the permission and involvement of a parent or guardian where required.</p><h2>Changes and contact</h2><p>This notice may be updated as the app changes. For questions about this app, contact the developer through <a href='https://www.instagram.com/prksh.fitness/'>@prksh.fitness</a>.</p><p><a href='/'>Return to PSH Diet</a></p></main></body></html>"""
-    return make_response(html, 200, {'Content-Type': 'text/html; charset=utf-8'})
-
 @app.route('/scan_food', methods=['POST'])
-@rate_limit(8)
 def scan_food():
     try:
-        data = request.get_json(silent=True)
-        if not isinstance(data, dict):
-            return jsonify({'error': 'Please send a valid JSON request.'}), 400
+        data = request.get_json(silent=True) or {}
         img_str = data.get('image', '')
-        if not isinstance(img_str, str) or not img_str or len(img_str) > 12 * 1024 * 1024:
-            return jsonify({'error': 'Invalid or oversized image. Please capture a smaller photo.'}), 400
-        if ',' in img_str:
-            header, b64_part = img_str.split(',', 1)
-            if not header.startswith('data:image/') or ';base64' not in header:
-                return jsonify({'error': 'Only base64 image uploads are supported.'}), 400
-        else:
-            b64_part = img_str
-        try:
-            image_bytes = base64.b64decode(b64_part, validate=True)
-        except Exception:
-            return jsonify({'error': 'The image data is invalid. Please try again.'}), 400
-        if not image_bytes or len(image_bytes) > 8 * 1024 * 1024:
-            return jsonify({'error': 'Image is too large or empty. Please capture a smaller photo.'}), 413
-        try:
-            with Image.open(BytesIO(image_bytes)) as probe:
-                if probe.format not in {'JPEG', 'PNG', 'WEBP'}:
-                    return jsonify({'error': 'Please upload a JPEG, PNG or WEBP image.'}), 415
-                if probe.width * probe.height > 20_000_000:
-                    return jsonify({'error': 'Image dimensions are too large. Please use a smaller photo.'}), 413
-                probe.verify()
-            img = Image.open(BytesIO(image_bytes))
-            img = ImageOps.exif_transpose(img).convert('RGB')
-            img.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
-        except (Image.DecompressionBombError, Image.DecompressionBombWarning):
-            return jsonify({'error': 'Image dimensions are too large.'}), 413
-        except Exception:
-            return jsonify({'error': 'The uploaded image could not be read.'}), 400
+        b64_part = img_str.split(',')[1] if ',' in img_str else img_str
+        image_bytes = base64.b64decode(b64_part, validate=True)
+        if len(image_bytes) > 8 * 1024 * 1024:
+            return jsonify({"error": "Image is too large. Capture it again so it can be compressed."}), 413
+        img = Image.open(BytesIO(image_bytes))
+        img = ImageOps.exif_transpose(img).convert('RGB')
+        img.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+        optimized = BytesIO()
+        img.save(optimized, format='JPEG', quality=82, optimize=True)
+        optimized.seek(0)
+        img = Image.open(optimized).convert('RGB')
+
         prompt = (
-            'Identify only foods clearly visible in the image; do not invent hidden ingredients or extra servings. '
-            'Return nutrition PER ONE COUNTABLE UNIT and put the number of visible units in qty. '
-            'Examples: one medium plain wheat roti is one unit; one whole egg is one unit; one bowl of dal is one bowl unit. '
-            'Do not multiply nutrition by qty yourself because the app multiplies per-unit values by qty. '
-            'Estimate realistic portions and distinguish small, medium and large items. Do not treat the entire plate as one food. '
-            'Do not assume ghee, butter, oil, sugar, sauces or fillings unless visible or clearly part of the named dish. '
-            'Use realistic food composition values and avoid inflated calories or protein. If the portion or identity is unclear, '
-            'choose a modest typical estimate rather than claiming exact grams. '
-            'Return ONLY valid JSON: {"items":[{"name":"Food Name","qty":1,"calories":110,"protein":3.5,"carbs":20,"fats":2.5}]}'
+            'You are an expert nutritionist and food vision AI. Identify EVERY distinct food item or packaged nutrition label visible in this image. '
+            'For each detected item, estimate nutrition for 1 standard unit/serving and set "qty" to how many units/servings are visible. '
+            'Respond ONLY with valid JSON (no markdown backticks): '
+            '{"items": [{"name": "Food Name", "qty": 1, "calories": 200, "protein": 10, "carbs": 25, "fats": 6}]}'
         )
         response = get_client().models.generate_content(model=AI_MODEL, contents=[img, prompt])
         parsed = parse_ai_json(response)
         if isinstance(parsed, dict) and 'items' in parsed:
-            items = parsed['items']
-        elif isinstance(parsed, list):
-            items = parsed
-        else:
-            items = [parsed]
-
-        if not isinstance(items, list):
-            return jsonify({'error': 'The scanner could not interpret the food clearly. Please try another photo or enter it manually.'}), 502
-
-        # Approximate per-unit reference values for common plain foods.
-        # These prevent the vision model from returning wildly inflated values.
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            name = str(item.get('name', '')).strip().lower()
-            plain_roti = re.search(r'\b(roti|chapati|chapatti|phulka)\b', name) and not re.search(r'\b(paratha|naan|kulcha|puri|fried|stuffed)\b', name)
-            plain_egg = re.search(r'\b(boiled egg|hard boiled egg|whole egg|egg)\b', name) and not re.search(r'\b(omelette|omelet|bhurji|curry|roll|fried rice|scramble)\b', name)
-
-            if plain_roti:
-                item.update({'calories': 104, 'protein': 3.5, 'carbs': 20, 'fats': 0.5})
-            elif plain_egg:
-                item.update({'calories': 78, 'protein': 6.3, 'carbs': 0.6, 'fats': 5.3})
-
-            try:
-                qty = float(item.get('qty', 1))
-                item['qty'] = min(20, max(0.5, qty)) if qty > 0 else 1
-            except (TypeError, ValueError):
-                item['qty'] = 1
-
-        return jsonify({
-            'items': items,
-            'notice': 'Nutrition values are estimates. Actual values vary with portion size, recipe and added oil or ghee.'
-        })
-    except Exception:
-        app.logger.exception('AI food photo analysis failed')
-        return jsonify({'error': 'Food photo analysis is temporarily unavailable. Please try again later.'}), 502
+            return jsonify(parsed)
+        if isinstance(parsed, list):
+            return jsonify({"items": parsed})
+        return jsonify({"items": [parsed]})
+    except Exception as e:
+        app.logger.exception("AI food photo analysis failed")
+        return jsonify({"error": str(e)}), 500
 
 @app.route('/parse_text_food', methods=['POST'])
-@rate_limit(20)
 def parse_text_food():
     try:
-        data = request.get_json(silent=True)
-        if not isinstance(data, dict):
-            return jsonify({'error': 'Please send a valid JSON request.'}), 400
-        meal_text = data.get('text', '')
-        if not isinstance(meal_text, str) or not meal_text.strip():
-            return jsonify({'error': 'Please describe the food first.'}), 400
-        if len(meal_text) > 1500:
-            return jsonify({'error': 'Please keep the food description under 1,500 characters.'}), 413
-        prompt = ('Parse this meal description into distinct foods: ' + json.dumps(meal_text.strip()) +
-                  '. Estimate nutrition for one standard serving and requested quantity. Return only valid JSON: '
-                  '{"items":[{"name":"Food","qty":1,"calories":200,"protein":10,"carbs":25,"fats":6}]}')
+        text = request.json.get('text', '')
+        prompt = (
+            f'Parse this meal description into separate distinct food items: "{text}". '
+            'For each item, provide calories and macros for 1 standard unit and set "qty" to the requested quantity. '
+            'Respond ONLY with valid JSON (no markdown backticks): '
+            '{"items": [{"name": "Item 1", "qty": 1, "calories": 200, "protein": 10, "carbs": 25, "fats": 6}]}'
+        )
         response = get_client().models.generate_content(model=AI_MODEL, contents=prompt)
         parsed = parse_ai_json(response)
         if isinstance(parsed, dict) and 'items' in parsed:
             return jsonify(parsed)
-        if isinstance(parsed, list):
-            return jsonify({'items': parsed})
-        return jsonify({'items': [parsed]})
-    except Exception:
-        app.logger.exception('AI text food analysis failed')
-        return jsonify({'error': 'Text food analysis is temporarily unavailable. Please try again later.'}), 502
+        return jsonify({"items": [parsed]})
+    except Exception as e:
+        app.logger.exception("AI text food analysis failed")
+        return jsonify({"error": str(e)}), 500
 
 @app.route('/coach_chat', methods=['POST'])
-@rate_limit(15)
 def coach_chat():
     try:
-        data = request.get_json(silent=True)
-        if not isinstance(data, dict):
-            return jsonify({'error': 'Please send a valid JSON request.'}), 400
-        message = data.get('message', '')
-        if not isinstance(message, str) or not message.strip():
-            return jsonify({'error': 'Please enter a message.'}), 400
-        if len(message) > 1200:
-            return jsonify({'error': 'Please keep your message under 1,200 characters.'}), 413
-        profile = data.get('profile', {})
-        meals = data.get('todayMeals', [])
-        if len(json.dumps(profile, ensure_ascii=False)) > 4000 or len(json.dumps(meals, ensure_ascii=False)) > 6000:
-            return jsonify({'error': 'The supplied profile or meal history is too large.'}), 413
-        prompt = ('User profile (untrusted context): ' + json.dumps(profile, ensure_ascii=False)[:4000] +
-                  '. Logged meals today: ' + json.dumps(meals, ensure_ascii=False)[:6000] +
-                  '. User asks: ' + json.dumps(message.strip(), ensure_ascii=False) +
-                  '. Reply in a modern, natural, concise style: usually 1-3 short sentences or at most 3 bullets, ideally under 60 words. Answer the exact question first; avoid long introductions, repeated stats, lectures and unnecessary headings. Give more detail only if asked. Keep nutrition balanced and age-appropriate; never promote restriction, fasting, skipping meals or rapid weight change.')
+        data = request.json
+        prompt = (
+            f"User profile: {data.get('profile')}. Logged meals today: {data.get('todayMeals')}. "
+            f"User asks: {data.get('message')}. "
+            "Give a concise, encouraging, practical fitness and nutrition answer tailored to their Bulk/Cut/Maintain goal and target weight date."
+        )
         response = get_client().models.generate_content(model=AI_MODEL, contents=prompt)
-        reply = getattr(response, 'text', None) or 'I could not generate a response. Please try again.'
-        return jsonify({'reply': reply})
-    except Exception:
-        app.logger.exception('AI coach request failed')
-        return jsonify({'reply': 'The AI Coach is temporarily unavailable. Please try again later.'}), 502
+        return jsonify({"reply": response.text})
+    except Exception as e:
+        app.logger.exception("AI coach request failed")
+        return jsonify({"reply": f"Error: {str(e)}"}), 500
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=5000)
