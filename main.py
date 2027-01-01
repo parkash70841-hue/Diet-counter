@@ -207,7 +207,7 @@ def rate_limit(max_requests, window_seconds=60, shared=False):
         return wrapped
     return decorate
 
-AI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-2.5-flash-lite')
+AI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-3.5-flash-lite')
 
 # Keep one live Gemini client per worker. Creating short-lived clients for each
 # request can leave the SDK transport closed while a request is being sent.
