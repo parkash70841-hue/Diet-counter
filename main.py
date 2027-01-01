@@ -207,7 +207,7 @@ def rate_limit(max_requests, window_seconds=60, shared=False):
         return wrapped
     return decorate
 
-AI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-3.5-flash-lite')
+AI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-2.5-flash-lite')
 
 # Keep one live Gemini client per worker. Creating short-lived clients for each
 # request can leave the SDK transport closed while a request is being sent.
@@ -270,7 +270,7 @@ def _call_grok_api(prompt, img=None):
             {'type': 'image_url', 'image_url': {'url': f'data:image/jpeg;base64,{b64_img}'}},
         ]
     else:
-        default_model = 'llama-3.3-70b-versatile' if is_groq else 'grok-3-mini'
+        default_model = 'openai/gpt-oss-20b' if is_groq else 'grok-3-mini'
         model = os.environ.get('GROK_MODEL', default_model).strip() or default_model
         user_content = prompt
 
@@ -5045,14 +5045,20 @@ def _psh_consume_ai_quota(kind):
 def api_ai_quota():
     try:
         snap = _psh_get_quota_snapshot()
-        return jsonify({'quota': {
-            'used': snap['used'],
-            'limit': snap['limit'],
-            'remaining': snap['remaining'],
-            'scanRemaining': snap['scanRemaining'],
-            'searchRemaining': snap['searchRemaining'],
-            'coachRemaining': snap['coachRemaining'],
-        }})
+        return jsonify({
+            'quota': {
+                'used': snap['used'],
+                'limit': snap['limit'],
+                'remaining': snap['remaining'],
+                'scanRemaining': snap['scanRemaining'],
+                'searchRemaining': snap['searchRemaining'],
+                'coachRemaining': snap['coachRemaining'],
+            },
+            'providers': {
+                'gemini': bool((os.environ.get('GEMINI_API_KEY') or '').strip()),
+                'grok': bool((os.environ.get('GROK_API_KEY') or os.environ.get('GROQ_API_KEY') or '').strip()),
+            }
+        })
     except Exception:
         return jsonify({'quota': {'used': 0, 'limit': 60, 'remaining': 60}})
 
