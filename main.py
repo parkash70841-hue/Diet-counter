@@ -5186,25 +5186,7 @@ def scan_food():
         if not isinstance(items, list):
             return jsonify({'error': 'The scanner could not interpret the food clearly. Please try another photo or enter it manually.'}), 502
 
-        # Approximate per-unit reference values for common plain foods.
-        # These prevent the vision model from returning wildly inflated values.
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            name = str(item.get('name', '')).strip().lower()
-            plain_roti = re.search(r'\b(roti|chapati|chapatti|phulka)\b', name) and not re.search(r'\b(paratha|naan|kulcha|puri|fried|stuffed)\b', name)
-            plain_egg = re.search(r'\b(boiled egg|hard boiled egg|whole egg|egg)\b', name) and not re.search(r'\b(omelette|omelet|bhurji|curry|roll|fried rice|scramble)\b', name)
-
-            if plain_roti:
-                item.update({'calories': 104, 'protein': 3.5, 'carbs': 20, 'fats': 0.5})
-            elif plain_egg:
-                item.update({'calories': 78, 'protein': 6.3, 'carbs': 0.6, 'fats': 5.3})
-
-            try:
-                qty = float(item.get('qty', 1))
-                item['qty'] = min(20, max(0.5, qty)) if qty > 0 else 1
-            except (TypeError, ValueError):
-                item['qty'] = 1
+        items = _normalize_ai_food_items(items)
 
         return jsonify({
             'items': items,
@@ -5214,6 +5196,54 @@ def scan_food():
     except Exception:
         app.logger.exception('AI food photo analysis failed')
         return jsonify({'error': 'Food photo analysis is temporarily unavailable. Please try again later.'}), 502
+
+def _normalize_ai_food_items(raw_items):
+    """Normalize per-unit macros & qty from AI food scan/text search so values are never double-multiplied."""
+    normalized = []
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        item = dict(item)
+        raw_name = str(item.get('name', 'Food')).strip() or 'Food'
+        try:
+            qty = float(item.get('qty', 1))
+            qty = min(20, max(0.5, qty)) if qty > 0 else 1
+        except (TypeError, ValueError):
+            qty = 1
+        # Strip redundant leading count from name when qty > 1 (e.g. "5 eggs" with qty=5 -> "Eggs")
+        if qty > 1:
+            qty_int = int(qty) if qty == int(qty) else None
+            if qty_int is not None:
+                m_lead = re.match(r'^' + str(qty_int) + r'\s*x?\s+(.+)$', raw_name, re.I)
+                if m_lead:
+                    raw_name = m_lead.group(1).strip()
+        item['name'] = raw_name
+        item['qty'] = int(qty) if qty == int(qty) else round(qty, 1)
+
+        for k in ('calories', 'protein', 'carbs', 'fats'):
+            try:
+                val = float(item.get(k, 0))
+                item[k] = max(0.0, round(val, 1))
+            except (TypeError, ValueError):
+                item[k] = 0.0
+
+        name = raw_name.lower()
+        plain_roti = re.search(r'\b(roti|chapati|chapatti|phulka)s?\b', name) and not re.search(r'\b(paratha|naan|kulcha|puri|fried|stuffed|ghee|butter)\b', name)
+        egg_white = re.search(r'\begg\s*whites?\b', name) and not re.search(r'\b(omelette|omelet|bhurji|curry|roll|scramble)\b', name)
+        plain_egg = (not egg_white) and re.search(r'\b(boiled eggs?|hard boiled eggs?|whole eggs?|eggs?)\b', name) and not re.search(r'\b(omelette|omelet|bhurji|curry|roll|fried rice|scramble|sandwich|puff|noodles)\b', name)
+        plain_banana = re.search(r'\b(bananas?)\b', name) and not re.search(r'\b(shake|smoothie|chips|bread|cake|fried|milkshake)\b', name)
+
+        if plain_roti:
+            item.update({'calories': 104, 'protein': 3.5, 'carbs': 20, 'fats': 0.5})
+        elif egg_white:
+            item.update({'calories': 17, 'protein': 3.6, 'carbs': 0.2, 'fats': 0.1})
+        elif plain_egg:
+            item.update({'calories': 72, 'protein': 6.3, 'carbs': 0.4, 'fats': 5.0})
+        elif plain_banana:
+            item.update({'calories': 105, 'protein': 1.3, 'carbs': 27, 'fats': 0.4})
+
+        normalized.append(item)
+    return normalized
 
 @app.route('/parse_text_food', methods=['POST'])
 @rate_limit(20)
@@ -5230,16 +5260,28 @@ def parse_text_food():
             return jsonify({'error': 'Please describe the food first.'}), 400
         if len(meal_text) > 1500:
             return jsonify({'error': 'Please keep the food description under 1,500 characters.'}), 413
-        prompt = ('Parse this meal description into distinct foods: ' + json.dumps(meal_text.strip()) +
-                  '. Estimate nutrition for one standard serving and requested quantity. Return only valid JSON: '
-                  '{"items":[{"name":"Food","qty":1,"calories":200,"protein":10,"carbs":25,"fats":6}]}')
+        prompt = (
+            'Parse this meal description into distinct foods: ' + json.dumps(meal_text.strip()) + '. '
+            'CRITICAL RULE: Return calories, protein, carbs, and fats for ONLY ONE (1) SINGLE UNIT/SERVING of each food, '
+            'and put the requested count in qty. NEVER multiply calories, protein, carbs, or fats by qty — the app multiplies '
+            'per-unit values by qty automatically. '
+            'Example: for "5 eggs", return {"items":[{"name":"Whole Egg","qty":5,"calories":72,"protein":6.3,"carbs":0.4,"fats":5.0}]} '
+            '(72 kcal per 1 egg, NOT 360). '
+            'If the user specifies a weight or volume (like "200g paneer" or "250ml milk"), include the weight in the name and set qty to 1 '
+            'with nutrition for that exact amount (e.g. {"name":"Paneer (200g)","qty":1,"calories":530,"protein":36,"carbs":7,"fats":40}). '
+            'Return ONLY valid JSON: {"items":[{"name":"Food","qty":1,"calories":200,"protein":10,"carbs":25,"fats":6}]}'
+        )
         parsed = call_ai_json(prompt)
         if isinstance(parsed, dict) and 'items' in parsed:
-            parsed['quota'] = quota_info
-            return jsonify(parsed)
-        if isinstance(parsed, list):
-            return jsonify({'items': parsed, 'quota': quota_info})
-        return jsonify({'items': [parsed], 'quota': quota_info})
+            items = parsed['items']
+        elif isinstance(parsed, list):
+            items = parsed
+        else:
+            items = [parsed]
+        if not isinstance(items, list):
+            items = [items]
+        items = _normalize_ai_food_items(items)
+        return jsonify({'items': items, 'quota': quota_info})
     except Exception:
         app.logger.exception('AI text food analysis failed')
         return jsonify({'error': 'Text food analysis is temporarily unavailable. Please try again later.'}), 502
