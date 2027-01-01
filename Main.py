@@ -370,12 +370,12 @@ def call_ai_json(prompt, img=None):
 
 @app.before_request
 def allow_apk_cors_preflight():
-    if request.method == 'OPTIONS' and request.path in {'/scan_food', '/parse_text_food', '/coach_chat', '/api/feedback'}:
+    if request.method == 'OPTIONS' and request.path in {'/scan_food', '/parse_text_food', '/coach_chat', '/api/feedback', '/api/ai_quota', '/api/device_sync', '/api/session_claim'}:
         if request.headers.get('Origin') == 'https://appassets.androidplatform.net':
             resp = make_response('', 204)
             resp.headers['Access-Control-Allow-Origin'] = 'https://appassets.androidplatform.net'
             resp.headers['Access-Control-Allow-Methods'] = 'POST, OPTIONS'
-            resp.headers['Access-Control-Allow-Headers'] = 'Content-Type'
+            resp.headers['Access-Control-Allow-Headers'] = 'Content-Type, X-PSH-Device-Id, X-PSH-Session-Id'
             resp.headers['Access-Control-Max-Age'] = '86400'
             resp.headers['Vary'] = 'Origin'
             return resp
@@ -391,10 +391,10 @@ def add_security_headers(response):
     response.headers.setdefault('Content-Security-Policy', "default-src 'self' https: data:; img-src 'self' https: data:; style-src 'self' 'unsafe-inline' https:; script-src 'self' 'unsafe-inline' https:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
     if request.is_secure or request.headers.get('X-Forwarded-Proto', '').lower() == 'https':
         response.headers.setdefault('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
-    if request.headers.get('Origin') == 'https://appassets.androidplatform.net' and request.path in {'/scan_food', '/parse_text_food', '/coach_chat', '/api/feedback'}:
+    if request.headers.get('Origin') == 'https://appassets.androidplatform.net' and request.path in {'/scan_food', '/parse_text_food', '/coach_chat', '/api/feedback', '/api/ai_quota', '/api/device_sync', '/api/session_claim'}:
         response.headers['Access-Control-Allow-Origin'] = 'https://appassets.androidplatform.net'
         response.headers['Vary'] = 'Origin'
-    if request.path in {'/scan_food', '/parse_text_food', '/coach_chat', '/api/feedback'}:
+    if request.path in {'/scan_food', '/parse_text_food', '/coach_chat', '/api/feedback', '/api/ai_quota', '/api/device_sync', '/api/session_claim'}:
         response.headers['Cache-Control'] = 'no-store'
     return response
 
@@ -2669,6 +2669,297 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             margin-top: 0.65rem;
             color: #fca5a5;
         }
+
+        /* === PSH DIET PRO UI: FOOD LOGGER, AI COACH, QUOTA PILLS & SWITCH ANIMATIONS === */
+        @keyframes pshFadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes pshSheetUp { from { opacity: 0; transform: translateY(42px) scale(0.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
+        @keyframes pshViewEnter { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes pshTabSwap { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes pshMsgIn { from { opacity: 0; transform: translateY(10px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+        @keyframes pshPulseDot { 0%, 100% { opacity: 1; transform: scale(1); box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.55); } 50% { opacity: 0.75; transform: scale(1.12); box-shadow: 0 0 0 6px rgba(74, 222, 128, 0); } }
+        @keyframes pshTypingBounce { 0%, 80%, 100% { transform: translateY(0); opacity: 0.45; } 40% { transform: translateY(-5px); opacity: 1; } }
+
+        .psh-view-enter { animation: pshViewEnter 0.32s cubic-bezier(0.22, 1, 0.36, 1) both; }
+        .psh-tab-swap { animation: pshTabSwap 0.24s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+        .overlay {
+            background: rgba(5, 5, 8, 0.78) !important;
+            backdrop-filter: blur(12px) !important;
+            -webkit-backdrop-filter: blur(12px) !important;
+            animation: pshFadeIn 0.2s ease-out both;
+        }
+        .overlay .sheet {
+            background: linear-gradient(180deg, #17171e 0%, #0d0d11 100%) !important;
+            border-top: 1px solid rgba(255, 255, 255, 0.11) !important;
+            box-shadow: 0 -18px 50px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(239, 68, 68, 0.22) !important;
+            border-radius: 26px 26px 0 0 !important;
+            padding-bottom: calc(1.35rem + env(safe-area-inset-bottom, 0px)) !important;
+            animation: pshSheetUp 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .psh-sheet-handle {
+            width: 42px; height: 4px; border-radius: 999px;
+            background: rgba(255, 255, 255, 0.18); margin: 0 auto 0.85rem;
+        }
+        .psh-logger-head {
+            display: flex; align-items: center; justify-content: space-between; gap: 0.6rem;
+            margin-bottom: 0.85rem;
+        }
+        .psh-logger-title {
+            font-size: 1.08rem; font-weight: 850; letter-spacing: -0.02em; color: #fafafa;
+            display: flex; align-items: center; gap: 0.45rem;
+        }
+        .psh-quota-pill {
+            display: inline-flex; align-items: center; gap: 0.32rem;
+            padding: 0.28rem 0.62rem; border-radius: 999px;
+            background: rgba(239, 68, 68, 0.12);
+            border: 1px solid rgba(239, 68, 68, 0.28);
+            color: #fca5a5; font-size: 0.7rem; font-weight: 800; letter-spacing: 0.01em;
+            white-space: nowrap; transition: all 0.25s ease;
+        }
+        .psh-quota-pill.low {
+            background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.4); color: #fcd34d;
+        }
+        .psh-quota-pill.empty {
+            background: rgba(239, 68, 68, 0.24); border-color: rgba(239, 68, 68, 0.55); color: #fecaca;
+        }
+
+        /* Upgraded Search Bar */
+        #foodOverlay .search-bar {
+            background: rgba(255, 255, 255, 0.045) !important;
+            border: 1px solid rgba(255, 255, 255, 0.1) !important;
+            border-radius: 18px !important;
+            padding: 0.42rem 0.45rem 0.42rem 0.85rem !important;
+            gap: 0.55rem !important;
+            transition: border-color 0.22s ease, box-shadow 0.22s ease, background 0.22s ease;
+            margin-bottom: 0.85rem !important;
+        }
+        #foodOverlay .search-bar:focus-within {
+            border-color: rgba(239, 68, 68, 0.65) !important;
+            background: rgba(255, 255, 255, 0.065) !important;
+            box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.16) !important;
+        }
+        #foodOverlay #btnSearchGo {
+            background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%) !important;
+            box-shadow: 0 4px 14px rgba(239, 68, 68, 0.35) !important;
+            padding: 0.46rem 0.85rem !important;
+            border-radius: 13px !important;
+            font-size: 0.74rem !important;
+            font-weight: 850 !important;
+            letter-spacing: 0.01em;
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+        #foodOverlay #btnSearchGo:active { transform: scale(0.94); }
+
+        /* Upgraded Segmented Tabs */
+        #foodOverlay .tabs-row {
+            display: grid !important; grid-template-columns: repeat(4, 1fr);
+            gap: 0.32rem !important; padding: 0.28rem !important;
+            background: rgba(255, 255, 255, 0.04) !important;
+            border: 1px solid rgba(255, 255, 255, 0.07) !important;
+            border-radius: 15px !important; margin-bottom: 0.9rem !important;
+            border-bottom: none !important;
+        }
+        #foodOverlay .tab-opt {
+            display: inline-flex; align-items: center; justify-content: center; gap: 0.28rem;
+            padding: 0.5rem 0.25rem !important; border-radius: 11px !important;
+            font-size: 0.73rem !important; font-weight: 750 !important;
+            color: #a1a1aa !important; border-bottom: none !important;
+            transition: background 0.22s ease, color 0.22s ease, transform 0.15s ease;
+            white-space: nowrap;
+        }
+        #foodOverlay .tab-opt:active { transform: scale(0.95); }
+        #foodOverlay .tab-opt.active {
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.22), rgba(220, 38, 38, 0.12)) !important;
+            color: #ffffff !important;
+            box-shadow: inset 0 0 0 1px rgba(239, 68, 68, 0.42), 0 4px 12px rgba(239, 68, 68, 0.15) !important;
+        }
+
+        /* Upgraded 5-Tile Quick Actions */
+        #foodOverlay .quick-actions {
+            display: grid !important; grid-template-columns: repeat(5, 1fr) !important;
+            gap: 0.45rem !important; margin-bottom: 1rem !important;
+        }
+        #foodOverlay .qa-card {
+            background: linear-gradient(180deg, rgba(255,255,255,0.055) 0%, rgba(255,255,255,0.025) 100%) !important;
+            border: 1px solid rgba(255, 255, 255, 0.08) !important;
+            border-radius: 16px !important; padding: 0.65rem 0.25rem !important;
+            gap: 0.38rem !important;
+            transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, background 0.2s ease;
+        }
+        #foodOverlay .qa-card:active {
+            transform: scale(0.93) !important;
+            border-color: rgba(239, 68, 68, 0.5) !important;
+            background: rgba(239, 68, 68, 0.12) !important;
+        }
+        .psh-qa-ico {
+            width: 34px; height: 34px; border-radius: 11px;
+            display: inline-flex; align-items: center; justify-content: center;
+            background: rgba(239, 68, 68, 0.14); color: #f87171;
+            border: 1px solid rgba(239, 68, 68, 0.24);
+        }
+        #foodOverlay .qa-card .psh-qa-lbl {
+            font-size: 0.67rem; font-weight: 750; color: #e4e4e7; letter-spacing: -0.01em;
+        }
+
+        /* Upgraded Food Preset Cards */
+        #foodOverlay .preset-card {
+            background: linear-gradient(180deg, rgba(255,255,255,0.048) 0%, rgba(255,255,255,0.022) 100%) !important;
+            border: 1px solid rgba(255, 255, 255, 0.08) !important;
+            border-radius: 18px !important; padding: 0.85rem 0.9rem !important;
+            margin-bottom: 0.62rem !important;
+            transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, background 0.2s ease;
+        }
+        #foodOverlay .preset-card:active {
+            transform: scale(0.98); border-color: rgba(239, 68, 68, 0.45) !important;
+        }
+        .psh-food-name {
+            font-weight: 800; font-size: 0.91rem; color: #fafafa; letter-spacing: -0.015em; line-height: 1.25;
+        }
+        .psh-macro-pills {
+            display: flex; flex-wrap: wrap; align-items: center; gap: 0.32rem; margin-top: 0.42rem;
+        }
+        .psh-mpill {
+            display: inline-flex; align-items: center; padding: 0.16rem 0.46rem;
+            border-radius: 7px; font-size: 0.68rem; font-weight: 750; letter-spacing: 0.01em;
+        }
+        .psh-mpill.cal { background: rgba(239, 68, 68, 0.15); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.25); }
+        .psh-mpill.p { background: rgba(52, 211, 153, 0.12); color: #6ee7b7; }
+        .psh-mpill.c { background: rgba(251, 191, 36, 0.12); color: #fcd34d; }
+        .psh-mpill.f { background: rgba(56, 189, 248, 0.12); color: #7dd3fc; }
+        #foodOverlay .add-circle {
+            width: 36px !important; height: 36px !important; border-radius: 12px !important;
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.22), rgba(220, 38, 38, 0.14)) !important;
+            border: 1px solid rgba(239, 68, 68, 0.42) !important;
+            color: #fca5a5 !important; font-size: 1.2rem !important; font-weight: 700 !important;
+            transition: transform 0.15s ease, background 0.15s ease;
+        }
+        #foodOverlay .add-circle:active {
+            transform: scale(0.88); background: #ef4444 !important; color: #fff !important;
+        }
+
+        /* Upgraded AI Coach Full-Height Drawer */
+        #mainOverlay.psh-coach-mode .sheet {
+            height: 86dvh !important; max-height: 86dvh !important;
+            display: flex !important; flex-direction: column !important;
+            overflow: hidden !important;
+            padding: 0.9rem 1rem calc(1rem + env(safe-area-inset-bottom, 0px)) !important;
+        }
+        #mainOverlay.psh-coach-mode #modalContent {
+            display: flex; flex-direction: column; flex: 1; min-height: 0;
+        }
+        #mainOverlay.psh-coach-mode .coach-banner {
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.16) 0%, rgba(24, 24, 30, 0.92) 65%) !important;
+            border: 1px solid rgba(239, 68, 68, 0.3) !important;
+            border-radius: 20px !important; padding: 0.8rem 0.9rem !important;
+            margin-bottom: 0.75rem !important; flex-shrink: 0;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+        }
+        #mainOverlay.psh-coach-mode .coach-icon {
+            width: 42px !important; height: 42px !important; border-radius: 14px !important;
+            background: linear-gradient(135deg, #ef4444 0%, #b91c1c 100%) !important;
+            box-shadow: 0 6px 18px rgba(239, 68, 68, 0.42) !important;
+            font-size: 1.15rem !important;
+        }
+        .psh-online-dot {
+            display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+            background: #4ade80; margin-right: 4px;
+            animation: pshPulseDot 2s infinite;
+        }
+        #mainOverlay.psh-coach-mode .chat-box {
+            flex: 1 !important; min-height: 0 !important; max-height: none !important;
+            overflow-y: auto !important; padding: 0.35rem 0.15rem 0.75rem !important;
+            display: flex; flex-direction: column; gap: 0.65rem;
+            background: transparent !important; border: none !important;
+        }
+        #mainOverlay.psh-coach-mode .msg-ai {
+            align-self: flex-start; max-width: 88%;
+            background: linear-gradient(180deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0.03) 100%) !important;
+            border: 1px solid rgba(255, 255, 255, 0.09) !important;
+            border-left: 3px solid #ef4444 !important;
+            border-radius: 6px 18px 18px 18px !important;
+            padding: 0.78rem 0.92rem !important;
+            font-size: 0.87rem !important; line-height: 1.52 !important; color: #f4f4f5 !important;
+            animation: pshMsgIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .psh-ai-tag {
+            display: flex; align-items: center; gap: 0.3rem;
+            font-size: 0.64rem; font-weight: 850; letter-spacing: 0.06em;
+            color: #f87171; text-transform: uppercase; margin-bottom: 0.28rem;
+        }
+        #mainOverlay.psh-coach-mode .msg-user {
+            align-self: flex-end; max-width: 82%;
+            background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%) !important;
+            color: #ffffff !important; border: none !important;
+            border-radius: 18px 18px 4px 18px !important;
+            padding: 0.72rem 0.95rem !important;
+            font-size: 0.87rem !important; font-weight: 600 !important; line-height: 1.45 !important;
+            box-shadow: 0 6px 18px rgba(239, 68, 68, 0.28);
+            animation: pshMsgIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .psh-typing-dots { display: inline-flex; align-items: center; gap: 5px; padding: 4px 2px; }
+        .psh-typing-dots span {
+            width: 7px; height: 7px; border-radius: 50%; background: #f87171;
+            animation: pshTypingBounce 1.2s infinite ease-in-out;
+        }
+        .psh-typing-dots span:nth-child(2) { animation-delay: 0.16s; }
+        .psh-typing-dots span:nth-child(3) { animation-delay: 0.32s; }
+
+        #mainOverlay.psh-coach-mode .chips-scroll {
+            flex-shrink: 0; margin-bottom: 0.65rem !important; gap: 0.45rem !important;
+        }
+        #mainOverlay.psh-coach-mode .chip-btn {
+            background: rgba(239, 68, 68, 0.09) !important;
+            border: 1px solid rgba(239, 68, 68, 0.26) !important;
+            color: #f4f4f5 !important; border-radius: 999px !important;
+            padding: 0.45rem 0.85rem !important; font-size: 0.75rem !important; font-weight: 700 !important;
+            transition: transform 0.15s ease, background 0.2s ease, border-color 0.2s ease;
+        }
+        #mainOverlay.psh-coach-mode .chip-btn:active {
+            transform: scale(0.94); background: rgba(239, 68, 68, 0.24) !important;
+        }
+        .psh-coach-composer {
+            display: flex; align-items: center; gap: 0.5rem; flex-shrink: 0;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.11);
+            border-radius: 20px; padding: 0.36rem 0.38rem 0.36rem 0.85rem;
+            transition: border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+        .psh-coach-composer:focus-within {
+            border-color: rgba(239, 68, 68, 0.6);
+            box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.15);
+        }
+        .psh-coach-composer #coachInp {
+            flex: 1; background: transparent !important; border: none !important;
+            box-shadow: none !important; padding: 0.45rem 0 !important;
+            color: #fafafa !important; font-size: 0.88rem !important; outline: none !important;
+        }
+        #mainOverlay.psh-coach-mode #btnSendCoach {
+            width: 40px !important; min-width: 40px !important; height: 40px !important;
+            border-radius: 14px !important;
+            background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%) !important;
+            color: #ffffff !important; border: none !important;
+            box-shadow: 0 4px 14px rgba(239, 68, 68, 0.38) !important;
+            transition: transform 0.15s ease;
+        }
+        #mainOverlay.psh-coach-mode #btnSendCoach:active { transform: scale(0.92); }
+
+        /* Single-Device / Single-Tab Lock Overlay */
+        #pshSessionLockOverlay {
+            position: fixed; inset: 0; z-index: 99999; display: none;
+            align-items: center; justify-content: center; padding: 1.5rem;
+            background: rgba(6, 6, 9, 0.9); backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px); animation: pshFadeIn 0.2s ease-out;
+        }
+        #pshSessionLockOverlay.open { display: flex; }
+        .psh-lock-card {
+            width: 100%; max-width: 340px; text-align: center;
+            background: linear-gradient(180deg, #18181f 0%, #101015 100%);
+            border: 1px solid rgba(239, 68, 68, 0.32); border-radius: 24px;
+            padding: 1.6rem 1.35rem; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7);
+            animation: pshSheetUp 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .tab-link, .fab { transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), color 0.2s ease; }
+        .tab-link:active, .fab:active { transform: scale(0.92); }
     </style>
 </head>
 <body>
@@ -3092,27 +3383,45 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
 
     <div class="overlay" id="foodOverlay">
         <div class="sheet">
-            <div style="width:40px; height:4px; background:#3f3f46; border-radius:4px; margin:0 auto 1rem;"></div>
+            <div class="psh-sheet-handle"></div>
+            <div class="psh-logger-head">
+                <div class="psh-logger-title">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>
+                    Log Food
+                </div>
+                <div class="psh-quota-pill" id="pshFoodQuotaPill">⚡ AI Ready</div>
+            </div>
             <div class="search-bar">
-                <span style="color:var(--muted);">🔍</span>
-                <input type="text" id="foodSearch" placeholder="Search any food & press Enter (e.g. Rajma Chawal, Oats)...">
-                <button type="button" id="btnSearchGo" style="background:var(--red); color:#fff; border:none; border-radius:999px; padding:0.35rem 0.7rem; font-size:0.75rem; font-weight:800; cursor:pointer; flex-shrink:0;">AI Find</button>
-                <button type="button" id="btnClearSearch" style="display:none; background:none; border:none; color:var(--muted); font-size:1.2rem; cursor:pointer;">&times;</button>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#a1a1aa" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                <input type="text" id="foodSearch" placeholder="Search any food (e.g. Rajma Chawal, Oats)...">
+                <button type="button" id="btnSearchGo">✦ AI Find</button>
+                <button type="button" id="btnClearSearch" style="display:none; background:none; border:none; color:var(--muted); font-size:1.25rem; cursor:pointer; padding:0 0.2rem;">&times;</button>
             </div>
             <div class="tabs-row">
-                <div class="tab-opt active" data-tab="forYou">👍 For You</div>
-                <div class="tab-opt" data-tab="manual">✍️ Manual Add</div>
+                <div class="tab-opt active" data-tab="forYou">For You</div>
+                <div class="tab-opt" data-tab="manual">Manual</div>
                 <div class="tab-opt" data-tab="history">History</div>
                 <div class="tab-opt" data-tab="myFood">My Food</div>
             </div>
             <div class="quick-actions">
-                <div class="qa-card" id="qaScan"><span>📷</span><span>Take photo</span></div>
-                <div class="qa-card" id="qaGallery"><span>🖼️</span><span>Gallery</span></div>
-                <div class="qa-card" id="qaManual"><span>✍️</span><span>Manual Add</span></div>
-                <div class="qa-card" id="qaSay"><span>🎙️</span><span>Say Food</span></div>
-                <div class="qa-card" id="qaBarcode"><span>║▌║</span><span>Label</span></div>
+                <div class="qa-card" id="qaScan"><span class="psh-qa-ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg></span><span class="psh-qa-lbl">Camera</span></div>
+                <div class="qa-card" id="qaGallery"><span class="psh-qa-ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg></span><span class="psh-qa-lbl">Gallery</span></div>
+                <div class="qa-card" id="qaManual"><span class="psh-qa-ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg></span><span class="psh-qa-lbl">Manual</span></div>
+                <div class="qa-card" id="qaSay"><span class="psh-qa-ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg></span><span class="psh-qa-lbl">Describe</span></div>
+                <div class="qa-card" id="qaBarcode"><span class="psh-qa-ico"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5v14M8 5v14M12 5v14M17 5v14M21 5v14"></path></svg></span><span class="psh-qa-lbl">Label</span></div>
             </div>
             <div id="sheetListArea"></div>
+        </div>
+    </div>
+
+    <div id="pshSessionLockOverlay" role="dialog" aria-modal="true">
+        <div class="psh-lock-card">
+            <div style="width:46px;height:46px;margin:0 auto 0.85rem;border-radius:15px;background:rgba(239,68,68,0.16);border:1px solid rgba(239,68,68,0.35);display:flex;align-items:center;justify-content:center;color:#f87171;">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+            </div>
+            <h3 style="margin:0 0 0.45rem;font-size:1.05rem;font-weight:850;color:#fafafa;">Active in Another Tab</h3>
+            <p style="margin:0 0 1.15rem;font-size:0.8rem;line-height:1.5;color:#a1a1aa;">PSH Diet stays active in one window at a time to keep your meals synced and protect daily AI limits.</p>
+            <button type="button" id="btnPshClaimSession" class="btn-primary">Use PSH Diet Here</button>
         </div>
     </div>
 
@@ -3251,10 +3560,138 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             }
             ensureDay(activeDate);
 
+            function getPshDeviceId() {
+                var id = '';
+                try { id = localStorage.getItem('pshdiet_device_id') || ''; } catch (e) {}
+                if (!id) {
+                    id = 'dev_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+                    try { localStorage.setItem('pshdiet_device_id', id); } catch (e) {}
+                }
+                return id;
+            }
+            var PSH_DEVICE_ID = getPshDeviceId();
+            var PSH_SESSION_ID = 'ses_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+            var pshSyncTimer = null;
+            var pshLastQuota = null;
+
+            function updateQuotaPills(q) {
+                if (!q || typeof q.remaining !== 'number') return;
+                pshLastQuota = q;
+                var txt = '⚡ ' + q.remaining + '/' + q.limit + ' AI left';
+                ['pshFoodQuotaPill', 'pshCoachQuotaPill'].forEach(function(id) {
+                    var el = document.getElementById(id);
+                    if (!el) return;
+                    el.innerText = txt;
+                    el.classList.remove('low', 'empty');
+                    if (q.remaining <= 0) el.classList.add('empty');
+                    else if (q.remaining <= 5) el.classList.add('low');
+                });
+            }
+
+            async function refreshAiQuota() {
+                if (!navigator.onLine) return;
+                try {
+                    var r = await fetch((window.PSH_API_BASE || '') + '/api/ai_quota', {
+                        headers: { 'X-PSH-Device-Id': PSH_DEVICE_ID, 'X-PSH-Session-Id': PSH_SESSION_ID }
+                    });
+                    if (r.ok) {
+                        var d = await r.json();
+                        if (d && d.quota) updateQuotaPills(d.quota);
+                    }
+                } catch (e) {}
+            }
+
+            function scheduleDeviceSync() {
+                if (!navigator.onLine) return;
+                clearTimeout(pshSyncTimer);
+                pshSyncTimer = setTimeout(function() {
+                    try {
+                        fetch((window.PSH_API_BASE || '') + '/api/device_sync', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'X-PSH-Device-Id': PSH_DEVICE_ID,
+                                'X-PSH-Session-Id': PSH_SESSION_ID
+                            },
+                            body: JSON.stringify({
+                                profile: profile,
+                                historyData: historyData,
+                                customFoods: customFoods
+                            })
+                        }).catch(function() {});
+                    } catch (e) {}
+                }, 700);
+            }
+
+            async function pullDeviceSyncOnBoot() {
+                if (!navigator.onLine) return;
+                try {
+                    var r = await fetch((window.PSH_API_BASE || '') + '/api/device_sync', {
+                        headers: { 'X-PSH-Device-Id': PSH_DEVICE_ID, 'X-PSH-Session-Id': PSH_SESSION_ID }
+                    });
+                    if (!r.ok) return;
+                    var d = await r.json();
+                    if (d && d.quota) updateQuotaPills(d.quota);
+                    if (d && d.synced && d.payload) {
+                        var localUpdated = Number(localStorage.getItem('pshdiet_updated_at') || 0);
+                        var remoteUpdated = Number(d.updatedAt || 0);
+                        if ((!profile || !profile.name) || remoteUpdated > localUpdated) {
+                            if (d.payload.profile) profile = d.payload.profile;
+                            if (d.payload.historyData && typeof d.payload.historyData === 'object') historyData = d.payload.historyData;
+                            if (Array.isArray(d.payload.customFoods)) customFoods = d.payload.customFoods;
+                            ensureDay(activeDate);
+                            localStorage.setItem('pshdiet_profile', JSON.stringify(profile));
+                            localStorage.setItem('pshdiet_history', JSON.stringify(historyData));
+                            localStorage.setItem('pshdiet_custom_foods', JSON.stringify(customFoods));
+                            localStorage.setItem('pshdiet_updated_at', String(remoteUpdated || Date.now()));
+                            if (profile && profile.name) {
+                                document.getElementById('setupScreen').style.display = 'none';
+                                renderWeekBar();
+                                renderDashboard();
+                            }
+                        }
+                    }
+                } catch (e) {}
+            }
+
+            // Single-tab / single-device guard to prevent multi-tab API spam
+            (function setupSingleSessionGuard() {
+                var lockEl = document.getElementById('pshSessionLockOverlay');
+                var claimBtn = document.getElementById('btnPshClaimSession');
+                var ch = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('psh_diet_single_session') : null;
+
+                function claimHere() {
+                    if (lockEl) lockEl.classList.remove('open');
+                    if (ch) { try { ch.postMessage({ type: 'claim', sessionId: PSH_SESSION_ID }); } catch (e) {} }
+                    if (navigator.onLine) {
+                        fetch((window.PSH_API_BASE || '') + '/api/session_claim', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'X-PSH-Device-Id': PSH_DEVICE_ID, 'X-PSH-Session-Id': PSH_SESSION_ID },
+                            body: JSON.stringify({ sessionId: PSH_SESSION_ID })
+                        }).catch(function() {});
+                    }
+                }
+                if (ch) {
+                    ch.onmessage = function(ev) {
+                        if (ev && ev.data && ev.data.type === 'claim' && ev.data.sessionId !== PSH_SESSION_ID) {
+                            if (lockEl) lockEl.classList.add('open');
+                        }
+                    };
+                }
+                if (claimBtn) claimBtn.addEventListener('click', function() {
+                    claimHere();
+                    pullDeviceSyncOnBoot();
+                });
+                claimHere();
+            })();
+
             function persist() {
+                var nowTs = Date.now();
                 localStorage.setItem('pshdiet_profile', JSON.stringify(profile));
                 localStorage.setItem('pshdiet_history', JSON.stringify(historyData));
                 localStorage.setItem('pshdiet_custom_foods', JSON.stringify(customFoods));
+                localStorage.setItem('pshdiet_updated_at', String(nowTs));
+                scheduleDeviceSync();
             }
 
             function toast(msg) {
@@ -3315,9 +3752,20 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                     if (onSlow) onSlow();
                 }, 4500);
                 try {
+                    options = options || {};
+                    options.headers = Object.assign({}, options.headers || {}, {
+                        'X-PSH-Device-Id': PSH_DEVICE_ID,
+                        'X-PSH-Session-Id': PSH_SESSION_ID
+                    });
                     var res = await fetch(url, options);
                     clearTimeout(timer);
                     updateNetStatus();
+                    try {
+                        var cloned = res.clone();
+                        cloned.json().then(function(d) {
+                            if (d && d.quota) updateQuotaPills(d.quota);
+                        }).catch(function() {});
+                    } catch (e) {}
                     return res;
                 } catch (err) {
                     clearTimeout(timer);
@@ -3726,6 +4174,9 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             function renderSheetTab(tab) {
                 document.querySelectorAll('.tab-opt').forEach(function(t) { t.classList.toggle('active', t.dataset.tab === tab); });
                 var area = document.getElementById('sheetListArea');
+                area.classList.remove('psh-tab-swap');
+                void area.offsetWidth;
+                area.classList.add('psh-tab-swap');
                 if (tab === 'forYou') drawPresetList(customFoods.concat(DEFAULT_FOODS));
                 else if (tab === 'manual') {
                     renderManualForm(area, document.getElementById('foodSearch').value.trim());
@@ -3768,7 +4219,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                     html += '<p style="text-align:center; color:var(--muted); font-size:0.8rem; padding:0.5rem 0;">Not in saved list — tap <strong>AI Find</strong> above to look up "' + query + '".</p>';
                 }
                 html += list.map(function(item, i) {
-                    return '<div class="preset-card" data-pidx="' + i + '"><div style="flex:1; cursor:pointer;"><div style="font-weight:700; font-size:0.88rem;">' + item.name + '</div><div style="font-size:0.74rem; color:var(--muted); margin-top:0.15rem;"><span style="color:var(--red);">✔</span> ' + item.calories + ' kcal • P: ' + item.protein + 'g • C: ' + item.carbs + 'g • F: ' + item.fats + 'g</div></div><button type="button" class="add-circle">+</button></div>';
+                    return '<div class="preset-card" data-pidx="' + i + '"><div style="flex:1; cursor:pointer; min-width:0;"><div class="psh-food-name">' + item.name + '</div><div class="psh-macro-pills"><span class="psh-mpill cal">' + item.calories + ' kcal</span><span class="psh-mpill p">P ' + item.protein + 'g</span><span class="psh-mpill c">C ' + item.carbs + 'g</span><span class="psh-mpill f">F ' + item.fats + 'g</span></div></div><button type="button" class="add-circle" aria-label="Add food">+</button></div>';
                 }).join('');
                 area.innerHTML = html;
                 var aiRow = document.getElementById('aiSearchRow');
@@ -3827,12 +4278,18 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             }
 
             function openModal(title, showSpinner) {
-                document.getElementById('mainOverlay').style.display = 'flex';
+                var ov = document.getElementById('mainOverlay');
+                ov.classList.remove('psh-coach-mode');
+                ov.style.display = 'flex';
                 document.getElementById('modalHeadTitle').innerText = title;
                 document.getElementById('modalSpinner').style.display = showSpinner ? 'block' : 'none';
                 document.getElementById('modalContent').innerHTML = '';
             }
-            function closeModal() { document.getElementById('mainOverlay').style.display = 'none'; }
+            function closeModal() {
+                var ov = document.getElementById('mainOverlay');
+                ov.style.display = 'none';
+                ov.classList.remove('psh-coach-mode');
+            }
             document.getElementById('btnCloseModal').addEventListener('click', closeModal);
             document.getElementById('mainOverlay').addEventListener('click', function(e) { if (e.target.id === 'mainOverlay') closeModal(); });
 
@@ -4029,8 +4486,8 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 if (!box) return;
                 box.innerHTML = chatHistory.map(function(m) {
                     if (m.role === 'user') return '<div class="msg-user">' + m.text + '</div>';
-                    if (m.role === 'typing') return '<div class="msg-ai">Thinking...</div>';
-                    return '<div class="msg-ai">' + formatReply(m.text) + '</div>';
+                    if (m.role === 'typing') return '<div class="msg-ai"><div class="psh-ai-tag">✦ PSH AI</div><div class="psh-typing-dots"><span></span><span></span><span></span></div></div>';
+                    return '<div class="msg-ai"><div class="psh-ai-tag">✦ PSH AI</div>' + formatReply(m.text) + '</div>';
                 }).join('');
                 box.scrollTop = box.scrollHeight;
             }
@@ -4052,7 +4509,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                     });
                     var data = await res.json();
                     chatHistory = chatHistory.filter(function(m) { return m.role !== 'typing' && m.text.indexOf('Slow internet connection') === -1; });
-                    chatHistory.push({ role: 'ai', text: data.reply });
+                    chatHistory.push({ role: 'ai', text: data.reply || data.error || 'Could not generate a response.' });
                     drawChat();
                 } catch (err) {
                     chatHistory = chatHistory.filter(function(m) { return m.role !== 'typing'; });
@@ -4062,13 +4519,16 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             }
             document.getElementById('btnOpenCoach').addEventListener('click', function() {
                 openModal('✦ PSH Diet AI Coach', false);
+                document.getElementById('mainOverlay').classList.add('psh-coach-mode');
                 if (!chatHistory.length) {
                     var nm = profile ? profile.name : 'Athlete';
                     var md = profile ? (profile.goalMode || 'bulk').toUpperCase() : 'BULK';
                     var cl = profile ? profile.goalCal : 0;
                     chatHistory.push({ role: 'ai', text: 'Hey **' + nm + '**! I’m your PSH nutrition assistant. Ask me about your meals, food choices or nutrition today.' });
                 }
-                document.getElementById('modalContent').innerHTML = '<div class="coach-banner"><div class="coach-icon">✦</div><div><div style="font-weight:850; font-size:0.96rem;">PSH AI Coach</div><div style="font-size:0.74rem; color:var(--muted); margin-top:2px;">Nutrition help, without the long lectures</div></div><div style="margin-left:auto; color:#4ade80; font-size:0.7rem; font-weight:800;">● READY</div></div><div class="chat-box" id="chatStream"></div><div style="font-size:0.68rem; color:var(--muted); font-weight:800; letter-spacing:.08em; margin:0 0 .45rem .15rem;">QUICK ASK</div><div class="chips-scroll" id="coachChips"><button type="button" class="chip-btn" data-q="Give me a quick summary of my meals today.">Today’s meals</button><button type="button" class="chip-btn" data-q="Suggest a balanced meal idea.">Meal ideas</button><button type="button" class="chip-btn" data-q="What are some good protein-rich foods?">Protein foods</button></div><div style="display:flex; gap:0.55rem; align-items:center;"><input type="text" id="coachInp" placeholder="Message your coach..." autocomplete="off"><button type="button" id="btnSendCoach" aria-label="Send message">Send</button></div>';
+                document.getElementById('modalContent').innerHTML = '<div class="coach-banner"><div class="coach-icon">✦</div><div style="min-width:0;"><div style="font-weight:850; font-size:0.96rem; color:#fafafa;">PSH AI Coach</div><div style="font-size:0.72rem; color:#a1a1aa; margin-top:2px;"><span class="psh-online-dot"></span>Online • Concise nutrition help</div></div><div class="psh-quota-pill" id="pshCoachQuotaPill" style="margin-left:auto;">⚡ AI Ready</div></div><div class="chat-box" id="chatStream"></div><div style="font-size:0.66rem; color:#a1a1aa; font-weight:800; letter-spacing:.09em; margin:0 0 .4rem .15rem; flex-shrink:0;">QUICK ASK</div><div class="chips-scroll" id="coachChips"><button type="button" class="chip-btn" data-q="Give me a quick summary of my meals today.">Today’s meals</button><button type="button" class="chip-btn" data-q="Suggest a high-protein meal idea.">High-protein meal</button><button type="button" class="chip-btn" data-q="How much protein should I eat next?">Protein check</button><button type="button" class="chip-btn" data-q="Suggest a quick pre-workout snack.">Pre-workout</button></div><div class="psh-coach-composer"><input type="text" id="coachInp" placeholder="Ask your coach anything..." autocomplete="off"><button type="button" id="btnSendCoach" aria-label="Send message">Send</button></div>';
+                if (pshLastQuota) updateQuotaPills(pshLastQuota);
+                refreshAiQuota();
                 drawChat();
                 document.getElementById('coachChips').addEventListener('click', function(e) {
                     var c = e.target.closest('[data-q]');
@@ -4084,6 +4544,24 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 renderWeekBar();
                 renderDashboard();
             }
+            pullDeviceSyncOnBoot();
+            refreshAiQuota();
+            ['navDiary', 'navProgress'].forEach(function(navId) {
+                var navEl = document.getElementById(navId);
+                if (!navEl) return;
+                navEl.addEventListener('click', function() {
+                    ['viewDiary', 'viewProgress'].forEach(function(vid) {
+                        var v = document.getElementById(vid);
+                        if (v && v.style.display !== 'none') {
+                            v.classList.remove('psh-view-enter');
+                            void v.offsetWidth;
+                            v.classList.add('psh-view-enter');
+                        }
+                    });
+                });
+            });
+            var fabOpen = document.getElementById('fabAdd');
+            if (fabOpen) fabOpen.addEventListener('click', function() { refreshAiQuota(); });
         })();
     </script>
     <div style="max-width:520px;margin:1.5rem auto;padding:0 1rem 1rem;text-align:center;font-size:.78rem;color:#a1a1aa;"><a href="https://psh-diet.onrender.com/privacy" style="color:#fca5a5;text-decoration:underline;">Privacy & Data Information</a></div>
@@ -4430,10 +4908,220 @@ def privacy_policy():
     html = """<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='theme-color' content='#09090b'><title>PSH Diet Privacy</title><style>body{margin:0;background:#09090b;color:#fafafa;font:16px/1.6 system-ui,sans-serif}main{max-width:760px;margin:36px auto;padding:24px}h1,h2{line-height:1.2}h2{margin-top:28px;color:#fca5a5}a{color:#fca5a5}p,li{color:#d4d4d8}</style></head><body><main><h1>PSH Diet — Privacy & Data Information</h1><p><strong>Last updated: 10 December 2026</strong></p><p>PSH Diet is a nutrition tracking web app. This page explains what information the app handles and where it is stored.</p><h2>Information stored on your device</h2><p>Your profile, food log, custom foods and history are stored in your browser's local storage on the device you use. They are not automatically synced to a PSH Diet account or across devices. Anyone with access to your unlocked device or browser profile may be able to view this information.</p><h2>Information sent for AI features</h2><p>When you use AI food text analysis, AI Coach or food-photo analysis, the relevant text, profile/meal context, or selected food image is sent to the PSH Diet server. The server sends the required prompt or image to the Google Gemini API to generate a response. Do not submit information you do not want processed by these services. The Gemini API provider's terms and privacy documentation also apply to that processing.</p><h2>Photos</h2><p>Food photos submitted for analysis are processed in memory by the server and are not intentionally saved as user photo files by PSH Diet. Avoid including faces, addresses, documents or other unrelated personal information in food photos.</p><h2>Service and security data</h2><p>The hosting provider may process technical information such as IP address, request time and error logs to operate and protect the service. Personal tracking remains available in guest mode. Optional username/password accounts are intended for community publishing and require server-side database configuration. Use a unique password and do not reuse passwords from other services.</p><h2>Your choices and deletion</h2><ul><li>You can clear PSH Diet's locally stored information by clearing this site's data/storage in your browser settings.</li><li>Clearing browser data may permanently erase your locally stored food history and profile. Export or otherwise save anything you need first, if an export feature is available.</li><li>You can avoid sending information to AI services by not using the AI features.</li></ul><h2>Children and sensitive information</h2><p>Do not use PSH Diet to submit highly sensitive personal information. If you are under the age required by the applicable service terms, use the service only with the permission and involvement of a parent or guardian where required.</p><h2>Changes and contact</h2><p>This notice may be updated as the app changes. For questions about this app, contact the developer through <a href='https://www.instagram.com/prksh.fitness/'>@prksh.fitness</a>.</p><p><a href='/'>Return to PSH Diet</a></p></main></body></html>"""
     return make_response(html, 200, {'Content-Type': 'text/html; charset=utf-8'})
 
+
+_psh_quota_lock = threading.Lock()
+_psh_quota_db_ready = False
+
+def _psh_client_ip():
+    fwd = (request.headers.get('X-Forwarded-For') or '').split(',')[0].strip()
+    return fwd or (request.remote_addr or 'unknown')
+
+def _psh_ip_hash():
+    import hashlib
+    return hashlib.sha256(_psh_client_ip().encode('utf-8')).hexdigest()[:20]
+
+def _psh_device_id():
+    raw = (request.headers.get('X-PSH-Device-Id') or '').strip()
+    clean = re.sub(r'[^a-zA-Z0-9_-]', '', raw)[:48]
+    return clean or ('ip_' + _psh_ip_hash())
+
+def _ensure_psh_quota_tables():
+    global _psh_quota_db_ready
+    if _psh_quota_db_ready:
+        return
+    with _psh_quota_lock:
+        if _psh_quota_db_ready:
+            return
+        conn = _feedback_db_connect()
+        try:
+            db_execute(conn, '''CREATE TABLE IF NOT EXISTS ai_daily_usage (
+                day_key VARCHAR(16) NOT NULL,
+                bucket_key VARCHAR(80) NOT NULL,
+                scan_count INTEGER NOT NULL DEFAULT 0,
+                search_count INTEGER NOT NULL DEFAULT 0,
+                coach_count INTEGER NOT NULL DEFAULT 0,
+                total_count INTEGER NOT NULL DEFAULT 0,
+                last_ts REAL NOT NULL DEFAULT 0,
+                PRIMARY KEY (day_key, bucket_key)
+            )''')
+            db_execute(conn, '''CREATE TABLE IF NOT EXISTS device_sync_state (
+                sync_key VARCHAR(80) PRIMARY KEY,
+                ip_hash VARCHAR(32) NOT NULL,
+                active_session_id VARCHAR(64) NOT NULL DEFAULT '',
+                payload_json TEXT NOT NULL DEFAULT '{}',
+                updated_at REAL NOT NULL DEFAULT 0
+            )''')
+            conn.commit()
+            _psh_quota_db_ready = True
+        finally:
+            conn.close()
+
+def _psh_quota_limits():
+    return {
+        'total': max(5, int(os.environ.get('DAILY_AI_LIMIT', '60'))),
+        'scan': max(2, int(os.environ.get('DAILY_SCAN_LIMIT', '30'))),
+        'search': max(3, int(os.environ.get('DAILY_SEARCH_LIMIT', '25'))),
+        'coach': max(5, int(os.environ.get('DAILY_COACH_LIMIT', '30'))),
+        'cooldown': max(0, float(os.environ.get('AI_COOLDOWN_SECONDS', '2'))),
+    }
+
+def _psh_get_quota_snapshot():
+    _ensure_psh_quota_tables()
+    day_key = time.strftime('%Y-%m-%d', time.gmtime())
+    buckets = ['ip:' + _psh_ip_hash(), 'dev:' + _psh_device_id()]
+    limits = _psh_quota_limits()
+    used_total = used_scan = used_search = used_coach = 0
+    last_ts = 0.0
+    conn = _feedback_db_connect()
+    try:
+        for b in buckets:
+            cur = db_execute(conn, 'SELECT scan_count, search_count, coach_count, total_count, last_ts FROM ai_daily_usage WHERE day_key = %s AND bucket_key = %s', (day_key, b))
+            row = cur.fetchone()
+            if row:
+                used_scan = max(used_scan, int(row[0] or 0))
+                used_search = max(used_search, int(row[1] or 0))
+                used_coach = max(used_coach, int(row[2] or 0))
+                used_total = max(used_total, int(row[3] or 0))
+                last_ts = max(last_ts, float(row[4] or 0.0))
+    finally:
+        conn.close()
+    return {
+        'used': used_total,
+        'limit': limits['total'],
+        'remaining': max(0, limits['total'] - used_total),
+        'scanRemaining': max(0, limits['scan'] - used_scan),
+        'searchRemaining': max(0, limits['search'] - used_search),
+        'coachRemaining': max(0, limits['coach'] - used_coach),
+        'lastTs': last_ts,
+        'limits': limits,
+        'usedByKind': {'scan': used_scan, 'search': used_search, 'coach': used_coach},
+    }
+
+def _psh_consume_ai_quota(kind):
+    _ensure_psh_quota_tables()
+    with _psh_quota_lock:
+        snap = _psh_get_quota_snapshot()
+        now = time.time()
+        limits = snap['limits']
+        if snap['lastTs'] and (now - snap['lastTs']) < limits['cooldown']:
+            return False, 'Please wait a moment before sending another AI request.', snap
+        if snap['used'] >= limits['total']:
+            return False, f"Daily AI limit reached ({limits['total']}/{limits['total']}). Resets at midnight UTC — manual food logging remains unlimited!", snap
+        if snap['usedByKind'].get(kind, 0) >= limits[kind]:
+            label = {'scan': 'photo scan', 'search': 'AI food search', 'coach': 'AI Coach'}.get(kind, 'AI')
+            return False, f"Daily {label} limit reached ({limits[kind]}/{limits[kind]}). Resets at midnight UTC.", snap
+        day_key = time.strftime('%Y-%m-%d', time.gmtime())
+        buckets = list({'ip:' + _psh_ip_hash(), 'dev:' + _psh_device_id()})
+        col = {'scan': 'scan_count', 'search': 'search_count', 'coach': 'coach_count'}[kind]
+        conn = _feedback_db_connect()
+        try:
+            for b in buckets:
+                cur = db_execute(conn, 'SELECT total_count FROM ai_daily_usage WHERE day_key = %s AND bucket_key = %s', (day_key, b))
+                if cur.fetchone():
+                    db_execute(conn, f'UPDATE ai_daily_usage SET {col} = {col} + 1, total_count = total_count + 1, last_ts = %s WHERE day_key = %s AND bucket_key = %s', (now, day_key, b))
+                else:
+                    sc = 1 if kind == 'scan' else 0
+                    se = 1 if kind == 'search' else 0
+                    co = 1 if kind == 'coach' else 0
+                    db_execute(conn, 'INSERT INTO ai_daily_usage (day_key, bucket_key, scan_count, search_count, coach_count, total_count, last_ts) VALUES (%s, %s, %s, %s, %s, 1, %s)', (day_key, b, sc, se, co, now))
+            conn.commit()
+        finally:
+            conn.close()
+        updated = _psh_get_quota_snapshot()
+        return True, '', {
+            'used': updated['used'],
+            'limit': updated['limit'],
+            'remaining': updated['remaining'],
+            'scanRemaining': updated['scanRemaining'],
+            'searchRemaining': updated['searchRemaining'],
+            'coachRemaining': updated['coachRemaining'],
+        }
+
+@app.route('/api/ai_quota', methods=['GET'])
+def api_ai_quota():
+    try:
+        snap = _psh_get_quota_snapshot()
+        return jsonify({'quota': {
+            'used': snap['used'],
+            'limit': snap['limit'],
+            'remaining': snap['remaining'],
+            'scanRemaining': snap['scanRemaining'],
+            'searchRemaining': snap['searchRemaining'],
+            'coachRemaining': snap['coachRemaining'],
+        }})
+    except Exception:
+        return jsonify({'quota': {'used': 0, 'limit': 60, 'remaining': 60}})
+
+@app.route('/api/device_sync', methods=['GET', 'POST'])
+@rate_limit(40)
+def api_device_sync():
+    try:
+        _ensure_psh_quota_tables()
+        ip_h = _psh_ip_hash()
+        dev_id = _psh_device_id()
+        ses_id = (request.headers.get('X-PSH-Session-Id') or '')[:64]
+        conn = _feedback_db_connect()
+        try:
+            if request.method == 'GET':
+                cur = db_execute(conn, 'SELECT payload_json, updated_at, active_session_id FROM device_sync_state WHERE sync_key = %s', (dev_id,))
+                row = cur.fetchone()
+                if not row:
+                    cur = db_execute(conn, 'SELECT payload_json, updated_at, active_session_id FROM device_sync_state WHERE ip_hash = %s ORDER BY updated_at DESC LIMIT 1', (ip_h,))
+                    row = cur.fetchone()
+                snap = _psh_get_quota_snapshot()
+                q_out = {'used': snap['used'], 'limit': snap['limit'], 'remaining': snap['remaining']}
+                if not row:
+                    return jsonify({'synced': False, 'quota': q_out})
+                return jsonify({'synced': True, 'payload': json.loads(row[0] or '{}'), 'updatedAt': row[1], 'activeSessionId': row[2], 'quota': q_out})
+            data = request.get_json(silent=True)
+            if not isinstance(data, dict):
+                return jsonify({'error': 'Invalid sync payload'}), 400
+            raw_json = json.dumps({
+                'profile': data.get('profile'),
+                'historyData': data.get('historyData'),
+                'customFoods': data.get('customFoods'),
+            }, ensure_ascii=False)
+            if len(raw_json) > 150000:
+                return jsonify({'error': 'Sync payload too large'}), 413
+            now_ms = int(time.time() * 1000)
+            cur = db_execute(conn, 'SELECT sync_key FROM device_sync_state WHERE sync_key = %s', (dev_id,))
+            if cur.fetchone():
+                db_execute(conn, 'UPDATE device_sync_state SET ip_hash = %s, active_session_id = %s, payload_json = %s, updated_at = %s WHERE sync_key = %s', (ip_h, ses_id, raw_json, now_ms, dev_id))
+            else:
+                db_execute(conn, 'INSERT INTO device_sync_state (sync_key, ip_hash, active_session_id, payload_json, updated_at) VALUES (%s, %s, %s, %s, %s)', (dev_id, ip_h, ses_id, raw_json, now_ms))
+            conn.commit()
+            return jsonify({'ok': True, 'updatedAt': now_ms})
+        finally:
+            conn.close()
+    except Exception:
+        app.logger.exception('Device sync failed')
+        return jsonify({'ok': False}), 500
+
+@app.route('/api/session_claim', methods=['POST'])
+@rate_limit(30)
+def api_session_claim():
+    try:
+        _ensure_psh_quota_tables()
+        ip_h = _psh_ip_hash()
+        dev_id = _psh_device_id()
+        ses_id = (request.headers.get('X-PSH-Session-Id') or '')[:64]
+        conn = _feedback_db_connect()
+        try:
+            db_execute(conn, 'UPDATE device_sync_state SET active_session_id = %s WHERE sync_key = %s OR ip_hash = %s', (ses_id, dev_id, ip_h))
+            conn.commit()
+        finally:
+            conn.close()
+        return jsonify({'ok': True, 'sessionId': ses_id})
+    except Exception:
+        return jsonify({'ok': False}), 500
+
 @app.route('/scan_food', methods=['POST'])
 @rate_limit(8)
 def scan_food():
     try:
+        allowed, limit_msg, quota_info = _psh_consume_ai_quota('scan')
+        if not allowed:
+            return jsonify({'error': limit_msg, 'quota': {'used': quota_info['used'], 'limit': quota_info['limit'], 'remaining': quota_info['remaining']}}), 429
         data = request.get_json(silent=True)
         if not isinstance(data, dict):
             return jsonify({'error': 'Please send a valid JSON request.'}), 400
@@ -4510,6 +5198,7 @@ def scan_food():
 
         return jsonify({
             'items': items,
+            'quota': quota_info,
             'notice': 'Nutrition values are estimates. Actual values vary with portion size, recipe and added oil or ghee.'
         })
     except Exception:
@@ -4520,6 +5209,9 @@ def scan_food():
 @rate_limit(20)
 def parse_text_food():
     try:
+        allowed, limit_msg, quota_info = _psh_consume_ai_quota('search')
+        if not allowed:
+            return jsonify({'error': limit_msg, 'quota': {'used': quota_info['used'], 'limit': quota_info['limit'], 'remaining': quota_info['remaining']}}), 429
         data = request.get_json(silent=True)
         if not isinstance(data, dict):
             return jsonify({'error': 'Please send a valid JSON request.'}), 400
@@ -4533,10 +5225,11 @@ def parse_text_food():
                   '{"items":[{"name":"Food","qty":1,"calories":200,"protein":10,"carbs":25,"fats":6}]}')
         parsed = call_ai_json(prompt)
         if isinstance(parsed, dict) and 'items' in parsed:
+            parsed['quota'] = quota_info
             return jsonify(parsed)
         if isinstance(parsed, list):
-            return jsonify({'items': parsed})
-        return jsonify({'items': [parsed]})
+            return jsonify({'items': parsed, 'quota': quota_info})
+        return jsonify({'items': [parsed], 'quota': quota_info})
     except Exception:
         app.logger.exception('AI text food analysis failed')
         return jsonify({'error': 'Text food analysis is temporarily unavailable. Please try again later.'}), 502
@@ -4545,6 +5238,9 @@ def parse_text_food():
 @rate_limit(15)
 def coach_chat():
     try:
+        allowed, limit_msg, quota_info = _psh_consume_ai_quota('coach')
+        if not allowed:
+            return jsonify({'reply': '⚠️ ' + limit_msg, 'error': limit_msg, 'quota': {'used': quota_info['used'], 'limit': quota_info['limit'], 'remaining': quota_info['remaining']}}), 429
         data = request.get_json(silent=True)
         if not isinstance(data, dict):
             return jsonify({'error': 'Please send a valid JSON request.'}), 400
@@ -4562,7 +5258,7 @@ def coach_chat():
                   '. User asks: ' + json.dumps(message.strip(), ensure_ascii=False) +
                   '. Reply in a modern, natural, concise style: usually 1-3 short sentences or at most 3 bullets, ideally under 60 words. Answer the exact question first; avoid long introductions, repeated stats, lectures and unnecessary headings. Give more detail only if asked. Keep nutrition balanced and age-appropriate; never promote restriction, fasting, skipping meals or rapid weight change.')
         reply = call_ai_text(prompt) or 'I could not generate a response. Please try again.'
-        return jsonify({'reply': reply})
+        return jsonify({'reply': reply, 'quota': quota_info})
     except Exception:
         app.logger.exception('AI coach request failed')
         return jsonify({'reply': 'The AI Coach is temporarily unavailable. Please try again later.'}), 502
