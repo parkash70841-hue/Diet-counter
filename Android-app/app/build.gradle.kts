@@ -5,7 +5,7 @@ plugins {
 
 val resolvedVersionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
 val resolvedVersionName = (project.findProperty("appVersionName") as String?) ?: "1.0.0"
-val resolvedAppUrl = (project.findProperty("appUrl") as String?) ?: "https://diet-counter.onrender.com"
+val resolvedAppUrl = (project.findProperty("appUrl") as String?) ?: "https://psh-diet.onrender.com"
 val resolvedGithubRepo = (project.findProperty("githubRepo") as String?) ?: "parkash70841-hue/Diet-counter"
 val resolvedUpdateUrl = "https://raw.githubusercontent.com/$resolvedGithubRepo/main/version.json"
 
