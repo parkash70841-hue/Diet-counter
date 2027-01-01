@@ -5275,11 +5275,16 @@ def coach_chat():
 
 
 def _feedback_db_connect():
+    conn = None
     if _database_url:
-        conn = db_connect()
-    else:
+        try:
+            conn = db_connect()
+        except Exception as exc:
+            app.logger.warning('Primary DATABASE_URL unreachable (%s); falling back to local SQLite.', exc)
+            conn = None
+    if conn is None:
         db_path = os.environ.get('FEEDBACK_DB_PATH', 'psh_feedback.db').strip() or 'psh_feedback.db'
-        conn = sqlite3.connect(db_path)
+        conn = sqlite3.connect(db_path, timeout=10)
     if isinstance(conn, sqlite3.Connection):
         db_execute(conn, '''CREATE TABLE IF NOT EXISTS feedback_entries (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
