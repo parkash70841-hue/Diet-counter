@@ -4878,7 +4878,11 @@ def auth_logout():
 
 @app.route('/')
 def index():
-    return HTML_TEMPLATE
+    resp = make_response(HTML_TEMPLATE, 200)
+    resp.headers['Content-Type'] = 'text/html; charset=utf-8'
+    resp.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+    resp.headers['Pragma'] = 'no-cache'
+    return resp
 
 @app.route('/manifest.json')
 def manifest():
