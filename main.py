@@ -3251,6 +3251,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 <div class="pill-badge" id="btnModeBadge" style="color:var(--red);">👑 <span id="lblMode">BULK</span></div>
                 <div class="pill-badge">🔥 <span id="lblStreak">1</span></div>
                 <button type="button" id="btnInstallApk" class="psh-install-pill" title="Install PSH Diet Android App" aria-label="Install PSH Diet App"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg><span>Install</span></button>
+                <button type="button" id="btnHeaderLogout" class="pill-badge" title="Log Out" aria-label="Log Out" style="display:none; cursor:pointer; background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.32); color:#fca5a5; padding:0.34rem 0.55rem;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg></button>
             </div>
         </div>
         <div id="slowNetBar">⚠️ Slow internet connection detected — AI scans may take a few extra seconds.</div>
@@ -3367,6 +3368,16 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             <div class="sec-header" style="margin-top:0.2rem;"><h2>Progress & History</h2><span class="sec-link" id="btnResetAll" style="color:var(--red);">Reset All</span></div>
             <p style="font-size:0.8rem; color:var(--muted); margin-bottom:1rem;">Everyday breakdown of your scanned and logged meals.</p>
             <div id="historyList"></div>
+            <div id="pshAccountCard" class="panel" style="display:none; margin-top:1rem; margin-bottom:0.85rem; padding:0.95rem 1rem;">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:0.75rem;">
+                    <div style="min-width:0;">
+                        <div style="font-size:0.68rem; font-weight:800; text-transform:uppercase; letter-spacing:0.08em; color:#fca5a5;">Signed-In Account</div>
+                        <div id="pshAccName" style="font-size:0.95rem; font-weight:800; color:#fafafa; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Athlete</div>
+                        <div id="pshAccEmail" style="font-size:0.75rem; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
+                    </div>
+                    <button type="button" id="btnPshLogout" style="flex-shrink:0; padding:0.52rem 0.9rem; border-radius:10px; border:1px solid rgba(239,68,68,0.42); background:rgba(239,68,68,0.12); color:#fca5a5; font-size:0.78rem; font-weight:800; cursor:pointer;">Log Out</button>
+                </div>
+            </div>
             <div class="psh-fb-card">
                 <div>
                     <div class="psh-fb-card-title">Enjoying PSH Diet?</div>
@@ -4775,41 +4786,109 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
 
     <!-- COMPULSORY EMAIL OTP LOGIN GATE (v1 LIVE) -->
     <style>
+        @keyframes pshSpin { to { transform: rotate(360deg); } }
+        @keyframes pshSlideInRight {
+            from { opacity: 0; transform: translate3d(24px, 0, 0) scale(0.985); }
+            to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+        }
+        @keyframes pshSlideInLeft {
+            from { opacity: 0; transform: translate3d(-24px, 0, 0) scale(0.985); }
+            to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+        }
         #pshLiveOtpGate, #pshLiveBanGate {
-            position: fixed; inset: 0; z-index: 9500; display: none;
+            position: fixed; inset: 0; z-index: 9500; display: flex;
             align-items: center; justify-content: center; padding: 1.1rem;
             background: radial-gradient(circle at 50% -10%, rgba(239,68,68,0.18), transparent 48%), #070709;
             backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+            opacity: 0; visibility: hidden; pointer-events: none;
+            transition: opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.32s ease;
         }
-        #pshLiveOtpGate.open, #pshLiveBanGate.open { display: flex; }
+        #pshLiveOtpGate.open, #pshLiveBanGate.open {
+            opacity: 1; visibility: visible; pointer-events: auto;
+        }
         .psh-otp-card {
             width: 100%; max-width: 400px; background: #111115;
             border: 1px solid rgba(255,255,255,0.1); border-radius: 22px;
             padding: 1.35rem 1.2rem; box-shadow: 0 26px 70px rgba(0,0,0,0.8);
+            transform: translate3d(0, 16px, 0) scale(0.97); opacity: 0;
+            transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.32s ease;
+            overflow: hidden;
+        }
+        #pshLiveOtpGate.open .psh-otp-card, #pshLiveBanGate.open .psh-otp-card {
+            transform: translate3d(0, 0, 0) scale(1); opacity: 1;
         }
         .psh-otp-pill {
             display: inline-block; font-size: 0.65rem; font-weight: 800; letter-spacing: 0.08em;
             text-transform: uppercase; color: #fca5a5; background: rgba(239,68,68,0.14);
             border: 1px solid rgba(239,68,68,0.34); padding: 0.24rem 0.62rem; border-radius: 999px;
-            margin-bottom: 0.7rem;
+            margin-bottom: 0.65rem;
         }
+        .psh-step-bars {
+            display: flex; gap: 6px; margin: 0.15rem 0 0.9rem;
+        }
+        .psh-step-bar {
+            flex: 1; height: 4px; border-radius: 999px; background: rgba(255,255,255,0.1);
+            overflow: hidden; position: relative;
+        }
+        .psh-step-bar > i {
+            display: block; height: 100%; width: 0%; border-radius: 999px;
+            background: linear-gradient(90deg, #ef4444, #f87171);
+            box-shadow: 0 0 10px rgba(239,68,68,0.55);
+            transition: width 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .psh-step-bar.active > i { width: 100%; }
+        .psh-step-pane { display: none; will-change: transform, opacity; }
+        .psh-step-pane.active { display: block; }
+        .psh-step-pane.anim-fwd { animation: pshSlideInRight 0.36s cubic-bezier(0.22, 1, 0.36, 1) both; }
+        .psh-step-pane.anim-back { animation: pshSlideInLeft 0.36s cubic-bezier(0.22, 1, 0.36, 1) both; }
         .psh-age-row { display: flex; flex-direction: column; gap: 0.45rem; margin: 0.7rem 0 0.85rem; }
         .psh-age-opt {
             display: flex; align-items: flex-start; gap: 0.55rem; padding: 0.62rem 0.72rem;
             border-radius: 12px; border: 1px solid rgba(255,255,255,0.1); background: #0a0a0d;
             font-size: 0.75rem; color: #d4d4d8; cursor: pointer; line-height: 1.35;
+            transition: border-color 0.2s ease, background 0.2s ease;
         }
+        .psh-age-opt:has(input:checked) { border-color: rgba(239,68,68,0.45); background: rgba(239,68,68,0.06); }
         .psh-age-opt input { margin-top: 2px; accent-color: #ef4444; }
-        .psh-otp-err { font-size: 0.74rem; color: #fca5a5; margin-top: 0.55rem; display: none; line-height: 1.4; }
+        .psh-otp-err {
+            font-size: 0.74rem; color: #fca5a5; margin-top: 0.6rem; display: none; line-height: 1.4;
+            padding: 0.5rem 0.68rem; border-radius: 10px;
+            background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.28);
+            animation: pshSlideInRight 0.25s ease both;
+        }
+        .psh-btn-spin {
+            display: inline-block; width: 14px; height: 14px; border: 2px solid rgba(255,255,255,0.32);
+            border-top-color: #ffffff; border-radius: 50%; animation: pshSpin 0.68s linear infinite;
+            vertical-align: -2px; margin-right: 7px;
+        }
+        .psh-otp-btn-ok {
+            background: linear-gradient(135deg, #22c55e, #16a34a) !important;
+            transition: background 0.25s ease, transform 0.2s ease;
+        }
+        .psh-otp-subrow {
+            display: flex; gap: 0.5rem; margin-top: 0.55rem;
+        }
+        .psh-otp-btn-sec {
+            flex: 1; padding: 0.56rem; border-radius: 10px; border: 1px solid rgba(255,255,255,0.11);
+            background: rgba(255,255,255,0.02); color: #a1a1aa; font-size: 0.74rem; font-weight: 700;
+            cursor: pointer; transition: border-color 0.2s ease, color 0.2s ease, opacity 0.2s ease;
+        }
+        .psh-otp-btn-sec:hover:not(:disabled) { border-color: rgba(255,255,255,0.24); color: #fafafa; }
+        .psh-otp-btn-sec:disabled { opacity: 0.5; cursor: not-allowed; }
     </style>
 
     <div id="pshLiveOtpGate" role="dialog" aria-modal="true" aria-labelledby="pshOtpHeading">
         <div class="psh-otp-card">
             <div class="psh-otp-pill">PSH Diet • Account Verification</div>
-            <h2 id="pshOtpHeading" style="font-size:1.18rem; font-weight:800; margin-bottom:0.3rem; color:#fafafa;">Sign in with Email OTP</h2>
-            <p style="font-size:0.76rem; color:#a1a1aa; line-height:1.45; margin-bottom:0.9rem;">Verify your email once to continue. Your session stays signed in on this device.</p>
+            <h2 id="pshOtpHeading" style="font-size:1.18rem; font-weight:800; margin-bottom:0.25rem; color:#fafafa;">Sign in with Email OTP</h2>
+            <p id="pshOtpSub" style="font-size:0.76rem; color:#a1a1aa; line-height:1.45; margin-bottom:0.7rem;">Verify your email once to continue. Your session stays signed in on this device.</p>
 
-            <div id="pshOtpStep1">
+            <div class="psh-step-bars" aria-hidden="true">
+                <div class="psh-step-bar active" id="pshBar1"><i></i></div>
+                <div class="psh-step-bar" id="pshBar2"><i></i></div>
+            </div>
+
+            <div id="pshOtpStep1" class="psh-step-pane active">
                 <label class="field-lbl" for="pshOtpName">Your Name</label>
                 <input type="text" id="pshOtpName" class="field-inp" placeholder="e.g. Alex Sharma" autocomplete="name" style="margin-bottom:0.65rem;">
                 <label class="field-lbl" for="pshOtpEmail">Email Address</label>
@@ -4829,12 +4908,15 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 <button type="button" id="pshOtpSendBtn" class="btn-primary">Send 6-Digit OTP</button>
             </div>
 
-            <div id="pshOtpStep2" style="display:none;">
+            <div id="pshOtpStep2" class="psh-step-pane">
                 <div id="pshOtpSentNote" style="background:rgba(34,197,94,0.12); border:1px solid rgba(34,197,94,0.34); color:#86efac; border-radius:11px; padding:0.65rem 0.75rem; font-size:0.75rem; margin-bottom:0.75rem; line-height:1.4;"></div>
                 <label class="field-lbl" for="pshOtpCode">Enter 6-Digit Code</label>
-                <input type="text" id="pshOtpCode" class="field-inp" maxlength="6" inputmode="numeric" placeholder="6-digit OTP" style="letter-spacing:0.18em; font-weight:800; text-align:center;">
+                <input type="text" id="pshOtpCode" class="field-inp" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="••••••" style="letter-spacing:0.28em; font-weight:800; font-size:1.05rem; text-align:center;">
                 <button type="button" id="pshOtpVerifyBtn" class="btn-primary" style="margin-top:0.75rem;">Verify &amp; Continue</button>
-                <button type="button" id="pshOtpBackBtn" style="width:100%; margin-top:0.55rem; padding:0.55rem; border-radius:10px; border:1px solid rgba(255,255,255,0.1); background:transparent; color:#a1a1aa; font-size:0.74rem; font-weight:700; cursor:pointer;">Change Email / Resend</button>
+                <div class="psh-otp-subrow">
+                    <button type="button" id="pshOtpBackBtn" class="psh-otp-btn-sec">&larr; Change Email</button>
+                    <button type="button" id="pshOtpResendBtn" class="psh-otp-btn-sec" disabled>Resend (25s)</button>
+                </div>
             </div>
             <div id="pshOtpErr" class="psh-otp-err"></div>
         </div>
@@ -4845,6 +4927,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             <div class="psh-otp-pill" id="pshBanBadge">Account Restricted</div>
             <h2 id="pshBanTitle" style="font-size:1.15rem; font-weight:800; color:#fafafa; margin-bottom:0.45rem;">Access Temporarily Unavailable</h2>
             <p id="pshBanMsg" style="font-size:0.78rem; color:#d4d4d8; line-height:1.5;">Your account has been restricted by the administrator.</p>
+            <button type="button" id="btnBanLogout" class="psh-otp-btn-sec" style="width:100%; margin-top:0.9rem;">Log Out / Switch Account</button>
         </div>
     </div>
 
@@ -4853,8 +4936,110 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
         var gate = document.getElementById('pshLiveOtpGate');
         var banGate = document.getElementById('pshLiveBanGate');
         var errBox = document.getElementById('pshOtpErr');
+        var step1 = document.getElementById('pshOtpStep1');
+        var step2 = document.getElementById('pshOtpStep2');
+        var bar2 = document.getElementById('pshBar2');
+        var headingEl = document.getElementById('pshOtpHeading');
+        var subEl = document.getElementById('pshOtpSub');
         var apiBase = (window.PSH_API_BASE || '');
         var pingTimer = null;
+        var resendTimer = null;
+        var currentUser = null;
+
+        function setBtnLoading(btn, loading, label) {
+            if (!btn) return;
+            btn.disabled = !!loading;
+            btn.classList.remove('psh-otp-btn-ok');
+            if (loading) {
+                btn.innerHTML = '<span class="psh-btn-spin"></span>' + label;
+            } else {
+                btn.textContent = label;
+            }
+        }
+        function setBtnSuccess(btn, label) {
+            if (!btn) return;
+            btn.disabled = true;
+            btn.classList.add('psh-otp-btn-ok');
+            btn.textContent = '✓ ' + label;
+        }
+        function goUserStep(n, dir) {
+            showErr('');
+            var showEl = (n === 2) ? step2 : step1;
+            var hideEl = (n === 2) ? step1 : step2;
+            if (hideEl) hideEl.classList.remove('active', 'anim-fwd', 'anim-back');
+            if (showEl) {
+                showEl.classList.remove('anim-fwd', 'anim-back');
+                void showEl.offsetWidth;
+                showEl.classList.add('active', dir === 'back' ? 'anim-back' : 'anim-fwd');
+            }
+            if (bar2) bar2.classList.toggle('active', n === 2);
+            if (headingEl) headingEl.textContent = (n === 2) ? 'Enter Verification Code' : 'Sign in with Email OTP';
+            if (subEl) subEl.textContent = (n === 2)
+                ? 'Type the 6-digit code sent to your inbox.'
+                : 'Verify your email once to continue. Your session stays signed in on this device.';
+            if (n === 2) {
+                setTimeout(function() {
+                    var c = document.getElementById('pshOtpCode');
+                    if (c) c.focus();
+                }, 220);
+            }
+        }
+        function startResendCooldown(sec) {
+            var rBtn = document.getElementById('pshOtpResendBtn');
+            if (!rBtn) return;
+            if (resendTimer) clearInterval(resendTimer);
+            var left = sec || 25;
+            rBtn.disabled = true;
+            rBtn.textContent = 'Resend (' + left + 's)';
+            resendTimer = setInterval(function() {
+                left -= 1;
+                if (left <= 0) {
+                    clearInterval(resendTimer);
+                    resendTimer = null;
+                    rBtn.disabled = false;
+                    rBtn.textContent = 'Resend OTP';
+                } else {
+                    rBtn.textContent = 'Resend (' + left + 's)';
+                }
+            }, 1000);
+        }
+        function syncAccountUi(u) {
+            currentUser = u || null;
+            var card = document.getElementById('pshAccountCard');
+            var hBtn = document.getElementById('btnHeaderLogout');
+            var nEl = document.getElementById('pshAccName');
+            var eEl = document.getElementById('pshAccEmail');
+            if (u && u.email) {
+                if (nEl) nEl.textContent = u.name || 'Athlete';
+                if (eEl) eEl.textContent = u.email;
+                if (card) card.style.display = 'block';
+                if (hBtn) hBtn.style.display = 'inline-flex';
+            } else {
+                if (card) card.style.display = 'none';
+                if (hBtn) hBtn.style.display = 'none';
+            }
+        }
+        function doUserLogout(skipConfirm) {
+            if (!skipConfirm) {
+                var label = (currentUser && currentUser.email) ? (' of ' + currentUser.email) : '';
+                if (!window.confirm('Log out' + label + '?')) return;
+            }
+            if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+            if (resendTimer) { clearInterval(resendTimer); resendTimer = null; }
+            fetch(apiBase + '/api/otp/logout', { method: 'POST', credentials: 'include' })
+                .catch(function() {})
+                .finally(function() {
+                    syncAccountUi(null);
+                    if (banGate) banGate.classList.remove('open');
+                    var cIn = document.getElementById('pshOtpCode');
+                    if (cIn) cIn.value = '';
+                    setBtnLoading(document.getElementById('pshOtpSendBtn'), false, 'Send 6-Digit OTP');
+                    setBtnLoading(document.getElementById('pshOtpVerifyBtn'), false, 'Verify & Continue');
+                    goUserStep(1, 'back');
+                    if (gate) gate.classList.add('open');
+                });
+        }
+        window.pshAccountLogout = function() { doUserLogout(false); };
 
         function showErr(m) {
             if (!errBox) return;
@@ -4881,7 +5066,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
         }
         function detectPlatform() {
             var ua = navigator.userAgent || '';
-            return (/PSH-Diet-APK|\bwv\b|Android.*Version\/[\d.]+/i.test(ua)) ? 'APK' : 'WEB';
+            return (/PSH-Diet-APK|wv|Android.*Version\/[\d.]+/i.test(ua)) ? 'APK' : 'WEB';
         }
         function sendPing() {
             fetch(apiBase + '/api/presence/ping', {
@@ -4909,10 +5094,12 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                         return;
                     }
                     if (d && d.authenticated) {
+                        syncAccountUi({ name: d.name, email: d.email });
                         if (gate) gate.classList.remove('open');
                         startPresence();
-                    } else if (gate) {
-                        gate.classList.add('open');
+                    } else {
+                        syncAccountUi(null);
+                        if (gate) gate.classList.add('open');
                     }
                 })
                 .catch(function() {
@@ -4923,15 +5110,22 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
         var btnSend = document.getElementById('pshOtpSendBtn');
         var btnVerify = document.getElementById('pshOtpVerifyBtn');
         var btnBack = document.getElementById('pshOtpBackBtn');
+        var btnResend = document.getElementById('pshOtpResendBtn');
+        var emailInp = document.getElementById('pshOtpEmail');
+        var codeInp = document.getElementById('pshOtpCode');
 
-        if (btnSend) btnSend.addEventListener('click', function() {
+        function requestUserOtp(isResend) {
             showErr('');
-            var email = (document.getElementById('pshOtpEmail').value || '').trim().toLowerCase();
+            var email = (emailInp ? emailInp.value : '').trim().toLowerCase();
             var name = (document.getElementById('pshOtpName').value || '').trim();
             var ageEl = document.querySelector('input[name="pshAgeGate"]:checked');
             var ageConsent = ageEl ? ageEl.value : '18+';
             if (!email || email.indexOf('@') === -1) { showErr('Please enter a valid email address.'); return; }
-            btnSend.disabled = true; btnSend.textContent = 'Sending OTP...';
+            if (isResend) {
+                if (btnResend) { btnResend.disabled = true; btnResend.textContent = 'Sending...'; }
+            } else {
+                setBtnLoading(btnSend, true, 'Sending code...');
+            }
             fetch(apiBase + '/api/otp/send', {
                 method: 'POST',
                 credentials: 'include',
@@ -4939,35 +5133,33 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 body: JSON.stringify({ email: email, name: name, age_consent: ageConsent, platform: detectPlatform() })
             }).then(function(r) { return r.json().then(function(j) { return { ok: r.ok, data: j }; }); })
               .then(function(res) {
-                btnSend.disabled = false; btnSend.textContent = 'Send 6-Digit OTP';
-                if (!res.ok) { showErr((res.data && res.data.error) || 'Could not send OTP. Please try again.'); return; }
-                document.getElementById('pshOtpStep1').style.display = 'none';
-                document.getElementById('pshOtpStep2').style.display = 'block';
-                document.getElementById('pshOtpSentNote').textContent = 'A 6-digit verification code was sent to ' + email + '. Check your inbox (or spam folder).';
-                document.getElementById('pshOtpCode').value = '';
-                document.getElementById('pshOtpCode').focus();
+                if (!isResend) setBtnLoading(btnSend, false, 'Send 6-Digit OTP');
+                if (!res.ok) {
+                    if (isResend && btnResend) { btnResend.disabled = false; btnResend.textContent = 'Resend OTP'; }
+                    showErr((res.data && res.data.error) || 'Could not send OTP. Please try again.');
+                    return;
+                }
+                document.getElementById('pshOtpSentNote').textContent = 'Code sent to ' + email + '. Check your inbox (or spam folder).';
+                if (codeInp) codeInp.value = '';
+                startResendCooldown(25);
+                if (!isResend) goUserStep(2, 'fwd');
               })
               .catch(function() {
-                btnSend.disabled = false; btnSend.textContent = 'Send 6-Digit OTP';
+                if (isResend && btnResend) { btnResend.disabled = false; btnResend.textContent = 'Resend OTP'; }
+                else setBtnLoading(btnSend, false, 'Send 6-Digit OTP');
                 showErr('Network error while sending OTP.');
               });
-        });
+        }
 
-        if (btnBack) btnBack.addEventListener('click', function() {
+        function submitUserVerify() {
             showErr('');
-            document.getElementById('pshOtpStep2').style.display = 'none';
-            document.getElementById('pshOtpStep1').style.display = 'block';
-        });
-
-        if (btnVerify) btnVerify.addEventListener('click', function() {
-            showErr('');
-            var email = (document.getElementById('pshOtpEmail').value || '').trim().toLowerCase();
+            var email = (emailInp ? emailInp.value : '').trim().toLowerCase();
             var name = (document.getElementById('pshOtpName').value || '').trim();
-            var code = (document.getElementById('pshOtpCode').value || '').trim();
+            var code = (codeInp ? codeInp.value : '').replace(/\D/g, '').trim();
             var ageEl = document.querySelector('input[name="pshAgeGate"]:checked');
             var ageConsent = ageEl ? ageEl.value : '18+';
             if (code.length !== 6) { showErr('Please enter the 6-digit code.'); return; }
-            btnVerify.disabled = true; btnVerify.textContent = 'Verifying...';
+            setBtnLoading(btnVerify, true, 'Verifying...');
             fetch(apiBase + '/api/otp/verify', {
                 method: 'POST',
                 credentials: 'include',
@@ -4975,8 +5167,8 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 body: JSON.stringify({ email: email, name: name, code: code, age_consent: ageConsent, platform: detectPlatform() })
             }).then(function(r) { return r.json().then(function(j) { return { ok: r.ok, data: j }; }); })
               .then(function(res) {
-                btnVerify.disabled = false; btnVerify.textContent = 'Verify & Continue';
                 if (!res.ok) {
+                    setBtnLoading(btnVerify, false, 'Verify & Continue');
                     if (res.data && (res.data.status === 'banned' || res.data.status === 'suspended')) {
                         showBan(res.data.status, res.data.suspended_until);
                         return;
@@ -4984,14 +5176,39 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                     showErr((res.data && res.data.error) || 'Invalid or expired OTP.');
                     return;
                 }
-                if (gate) gate.classList.remove('open');
-                startPresence();
+                setBtnSuccess(btnVerify, 'Verified');
+                syncAccountUi({ name: (res.data && res.data.name) || name, email: (res.data && res.data.email) || email });
+                setTimeout(function() {
+                    if (gate) gate.classList.remove('open');
+                    setBtnLoading(btnVerify, false, 'Verify & Continue');
+                    startPresence();
+                }, 360);
               })
               .catch(function() {
-                btnVerify.disabled = false; btnVerify.textContent = 'Verify & Continue';
+                setBtnLoading(btnVerify, false, 'Verify & Continue');
                 showErr('Network error while verifying OTP.');
               });
-        });
+        }
+
+        if (btnSend) btnSend.addEventListener('click', function() { requestUserOtp(false); });
+        if (btnResend) btnResend.addEventListener('click', function() { requestUserOtp(true); });
+        if (btnBack) btnBack.addEventListener('click', function() { goUserStep(1, 'back'); });
+        if (btnVerify) btnVerify.addEventListener('click', submitUserVerify);
+
+        if (emailInp) emailInp.addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); requestUserOtp(false); } });
+        if (codeInp) {
+            codeInp.addEventListener('input', function() {
+                this.value = this.value.replace(/\D/g, '').slice(0, 6);
+            });
+            codeInp.addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); submitUserVerify(); } });
+        }
+
+        var btnLogoutCard = document.getElementById('btnPshLogout');
+        var btnLogoutHdr = document.getElementById('btnHeaderLogout');
+        var btnLogoutBan = document.getElementById('btnBanLogout');
+        if (btnLogoutCard) btnLogoutCard.addEventListener('click', function() { doUserLogout(false); });
+        if (btnLogoutHdr) btnLogoutHdr.addEventListener('click', function() { doUserLogout(false); });
+        if (btnLogoutBan) btnLogoutBan.addEventListener('click', function() { doUserLogout(true); });
 
         document.addEventListener('visibilitychange', function() {
             if (!document.hidden && gate && !gate.classList.contains('open')) sendPing();
@@ -6196,6 +6413,25 @@ def psh_otp_verify():
     finally:
         conn.close()
 
+@app.route('/api/otp/logout', methods=['POST'])
+def psh_otp_logout():
+    _ensure_psh_auth_tables()
+    raw_tok = (request.cookies.get('psh_user_sess') or '').strip()
+    if raw_tok:
+        conn = _psh_auth_db_connect()
+        try:
+            _psh_auth_exec(conn, 'DELETE FROM psh_auth_sessions WHERE token_hash = %s AND is_admin = 0', (_psh_sha256(raw_tok),))
+            conn.commit()
+        finally:
+            conn.close()
+    resp = make_response(jsonify({'ok': True}), 200)
+    resp.set_cookie(
+        'psh_user_sess', '',
+        max_age=0, expires=0, httponly=True,
+        secure=app.config['SESSION_COOKIE_SECURE'], samesite='Lax'
+    )
+    return resp
+
 @app.route('/api/presence/ping', methods=['POST'])
 def psh_presence_ping():
     _ensure_psh_auth_tables()
@@ -6243,13 +6479,42 @@ if _PSH_ADMIN_SLUG:
 <style>
   :root { --bg:#070709; --s:#111115; --s2:#18181f; --b:rgba(255,255,255,0.09); --t:#fafafa; --m:#9ca3af; --r:#ef4444; }
   * { box-sizing:border-box; margin:0; padding:0; }
+  @keyframes admSpin { to { transform:rotate(360deg); } }
+  @keyframes admSlideInR {
+    from { opacity:0; transform:translate3d(24px,0,0) scale(0.985); }
+    to { opacity:1; transform:translate3d(0,0,0) scale(1); }
+  }
+  @keyframes admSlideInL {
+    from { opacity:0; transform:translate3d(-24px,0,0) scale(0.985); }
+    to { opacity:1; transform:translate3d(0,0,0) scale(1); }
+  }
+  @keyframes admFadeUp {
+    from { opacity:0; transform:translate3d(0,14px,0); }
+    to { opacity:1; transform:translate3d(0,0,0); }
+  }
   body { font-family:-apple-system,BlinkMacSystemFont,Inter,Segoe UI,Roboto,sans-serif; background:radial-gradient(circle at 50% -10%, rgba(239,68,68,0.14), transparent 44%), var(--bg); color:var(--t); min-height:100vh; padding:1rem; display:flex; justify-content:center; }
   .wrap { width:100%; max-width:520px; }
   .hdr { display:flex; justify-content:space-between; align-items:center; padding-bottom:0.85rem; border-bottom:1px solid var(--b); margin-bottom:1rem; }
-  .card { background:var(--s); border:1px solid var(--b); border-radius:16px; padding:1.05rem; }
+  .card { background:var(--s); border:1px solid var(--b); border-radius:18px; padding:1.15rem; box-shadow:0 22px 54px rgba(0,0,0,0.55); overflow:hidden; animation:admFadeUp 0.35s cubic-bezier(0.22,1,0.36,1) both; }
+  .bars { display:flex; gap:6px; margin:0.45rem 0 0.95rem; }
+  .bar { flex:1; height:4px; border-radius:999px; background:rgba(255,255,255,0.1); overflow:hidden; }
+  .bar > i { display:block; height:100%; width:0%; border-radius:999px; background:linear-gradient(90deg,#ef4444,#f87171); box-shadow:0 0 10px rgba(239,68,68,0.55); transition:width 0.4s cubic-bezier(0.22,1,0.36,1); }
+  .bar.on > i { width:100%; }
+  .pane { display:none; will-change:transform,opacity; }
+  .pane.on { display:block; }
+  .pane.fwd { animation:admSlideInR 0.35s cubic-bezier(0.22,1,0.36,1) both; }
+  .pane.bck { animation:admSlideInL 0.35s cubic-bezier(0.22,1,0.36,1) both; }
   .lbl { display:block; font-size:0.7rem; font-weight:800; color:#a1a1aa; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:0.35rem; }
-  .inp { width:100%; background:#09090c; color:#fff; border:1px solid rgba(255,255,255,0.12); border-radius:11px; padding:0.72rem 0.85rem; font-size:0.86rem; outline:none; }
-  .btn { width:100%; padding:0.78rem; border-radius:11px; border:none; background:linear-gradient(135deg,#ef4444,#dc2626); color:#fff; font-size:0.84rem; font-weight:800; cursor:pointer; margin-top:0.75rem; }
+  .inp { width:100%; background:#09090c; color:#fff; border:1px solid rgba(255,255,255,0.12); border-radius:11px; padding:0.74rem 0.85rem; font-size:0.88rem; outline:none; transition:border-color 0.2s ease, box-shadow 0.2s ease; }
+  .inp:focus { border-color:rgba(239,68,68,0.65); box-shadow:0 0 0 3px rgba(239,68,68,0.14); }
+  .btn { width:100%; padding:0.8rem; border-radius:11px; border:none; background:linear-gradient(135deg,#ef4444,#dc2626); color:#fff; font-size:0.84rem; font-weight:800; cursor:pointer; margin-top:0.75rem; transition:transform 0.16s ease, opacity 0.2s ease, background 0.25s ease; }
+  .btn:active:not(:disabled) { transform:scale(0.985); }
+  .btn:disabled { opacity:0.78; cursor:wait; }
+  .btn.ok { background:linear-gradient(135deg,#22c55e,#16a34a); }
+  .sbtn { width:100%; padding:0.55rem; border-radius:10px; border:1px solid rgba(255,255,255,0.11); background:transparent; color:#a1a1aa; font-size:0.74rem; font-weight:700; cursor:pointer; margin-top:0.5rem; }
+  .spin { display:inline-block; width:13px; height:13px; border:2px solid rgba(255,255,255,0.34); border-top-color:#fff; border-radius:50%; animation:admSpin 0.68s linear infinite; vertical-align:-2px; margin-right:7px; }
+  .note { background:rgba(34,197,94,0.11); border:1px solid rgba(34,197,94,0.32); color:#86efac; border-radius:10px; padding:0.58rem 0.72rem; font-size:0.74rem; margin-bottom:0.72rem; line-height:1.4; }
+  #dashBox.on { animation:admFadeUp 0.38s cubic-bezier(0.22,1,0.36,1) both; }
   .kpis { display:grid; grid-template-columns:1fr 1fr; gap:0.55rem; margin-bottom:0.85rem; }
   .kpi { background:var(--s); border:1px solid var(--b); border-radius:14px; padding:0.75rem; }
   .kpi-v { font-size:1.4rem; font-weight:900; margin-top:3px; font-variant-numeric:tabular-nums; }
@@ -6264,7 +6529,7 @@ if _PSH_ADMIN_SLUG:
   .abtn.w { border-color:rgba(245,158,11,0.42); color:#fde68a; background:rgba(245,158,11,0.1); }
   .abtn.d { border-color:rgba(239,68,68,0.44); color:#fca5a5; background:rgba(239,68,68,0.12); }
   .abtn.g { border-color:rgba(34,197,94,0.42); color:#86efac; background:rgba(34,197,94,0.1); }
-  .err { color:#fca5a5; font-size:0.75rem; margin-top:0.55rem; display:none; }
+  .err { color:#fca5a5; font-size:0.75rem; margin-top:0.6rem; display:none; padding:0.5rem 0.68rem; border-radius:10px; background:rgba(239,68,68,0.1); border:1px solid rgba(239,68,68,0.28); animation:admSlideInR 0.25s ease both; }
 </style>
 </head>
 <body>
@@ -6274,26 +6539,41 @@ if _PSH_ADMIN_SLUG:
       <div style="font-size:1rem; font-weight:800;">PSH Diet Admin</div>
       <div style="font-size:0.7rem; color:var(--m);">Web-Only Owner Console</div>
     </div>
-    <button type="button" id="btnRefresh" style="display:none; padding:0.4rem 0.72rem; border-radius:999px; border:1px solid rgba(255,255,255,0.12); background:var(--s2); color:#e4e4e7; font-size:0.72rem; font-weight:700; cursor:pointer;">Refresh</button>
+    <div style="display:flex; gap:6px; align-items:center;">
+      <button type="button" id="btnRefresh" style="display:none; padding:0.4rem 0.72rem; border-radius:999px; border:1px solid rgba(255,255,255,0.12); background:var(--s2); color:#e4e4e7; font-size:0.72rem; font-weight:700; cursor:pointer;">Refresh</button>
+      <button type="button" id="btnAdmLogout" style="display:none; padding:0.4rem 0.72rem; border-radius:999px; border:1px solid rgba(239,68,68,0.42); background:rgba(239,68,68,0.12); color:#fca5a5; font-size:0.72rem; font-weight:700; cursor:pointer;">Log Out</button>
+    </div>
   </div>
 
-  <div id="gateBox" class="card">
-    <div style="font-size:0.66rem; font-weight:800; letter-spacing:0.08em; text-transform:uppercase; color:#fca5a5; margin-bottom:0.55rem;">3-Step Owner Verification</div>
-    <div id="s1">
-      <label class="lbl" for="aEmail">Authorized Admin Email</label>
+  <div id="gateBox" class="card" style="display:none;">
+    <div style="font-size:0.66rem; font-weight:800; letter-spacing:0.08em; text-transform:uppercase; color:#fca5a5;">3-Step Owner Verification</div>
+    <div class="bars" aria-hidden="true">
+      <div class="bar on" id="ab1"><i></i></div>
+      <div class="bar" id="ab2"><i></i></div>
+      <div class="bar" id="ab3"><i></i></div>
+    </div>
+
+    <div id="s1" class="pane on">
+      <label class="lbl" for="aEmail">Step 1 • Authorized Admin Email</label>
       <input type="email" id="aEmail" class="inp" placeholder="Enter authorized admin email" autocomplete="off">
       <button type="button" id="bSend" class="btn">Send Admin OTP</button>
     </div>
-    <div id="s2" style="display:none;">
+
+    <div id="s2" class="pane">
+      <div id="aSentNote" class="note">6-digit verification code sent to your inbox.</div>
       <label class="lbl" for="aOtp">Step 2 • 6-Digit Email OTP</label>
-      <input type="text" id="aOtp" class="inp" maxlength="6" inputmode="numeric" placeholder="Enter 6-digit OTP">
+      <input type="text" id="aOtp" class="inp" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="••••••" style="letter-spacing:0.28em; font-weight:800; font-size:1.05rem; text-align:center;">
       <button type="button" id="bOtp" class="btn">Verify OTP &rarr;</button>
+      <button type="button" id="bBack1" class="sbtn">&larr; Change Email</button>
     </div>
-    <div id="s3" style="display:none;">
+
+    <div id="s3" class="pane">
+      <div class="note">OTP verified. Complete final pass-name check.</div>
       <label class="lbl" for="aName">Step 3 • Verification Name</label>
       <input type="text" id="aName" class="inp" placeholder="Enter verification name" autocomplete="off">
       <button type="button" id="bName" class="btn">Unlock Admin Board</button>
     </div>
+
     <div id="aErr" class="err"></div>
   </div>
 
@@ -6322,6 +6602,36 @@ if _PSH_ADMIN_SLUG:
   var aEmailVal = '';
   function setErr(m){ var e=document.getElementById('aErr'); e.textContent=m||''; e.style.display=m?'block':'none'; }
   function esc(s){ return String(s||'').replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function btnBusy(btn, busy, text){
+    if(!btn) return;
+    btn.disabled = !!busy;
+    btn.classList.remove('ok');
+    btn.innerHTML = busy ? ('<span class="spin"></span>' + text) : text;
+  }
+  function btnOk(btn, text){
+    if(!btn) return;
+    btn.disabled = true;
+    btn.classList.add('ok');
+    btn.textContent = '✓ ' + text;
+  }
+  function goStep(n, dir){
+    setErr('');
+    ['s1','s2','s3'].forEach(function(id, idx){
+      var el = document.getElementById(id);
+      if(!el) return;
+      el.classList.remove('on','fwd','bck');
+      if(idx + 1 === n){
+        void el.offsetWidth;
+        el.classList.add('on', dir === 'back' ? 'bck' : 'fwd');
+      }
+    });
+    document.getElementById('ab2').classList.toggle('on', n >= 2);
+    document.getElementById('ab3').classList.toggle('on', n >= 3);
+    setTimeout(function(){
+      var focusEl = n === 1 ? document.getElementById('aEmail') : (n === 2 ? document.getElementById('aOtp') : document.getElementById('aName'));
+      if(focusEl) focusEl.focus();
+    }, 200);
+  }
   function render(){
     var q=(document.getElementById('aSearch').value||'').trim().toLowerCase();
     var list=allUsers.filter(function(u){
@@ -6341,10 +6651,18 @@ if _PSH_ADMIN_SLUG:
   }
   function loadUsers(){
     fetch(BASE + '/users', { credentials:'include' }).then(function(r){ return r.json().then(function(j){ return {ok:r.ok,d:j}; }); }).then(function(res){
-      if(!res.ok){ document.getElementById('gateBox').style.display='block'; document.getElementById('dashBox').style.display='none'; document.getElementById('btnRefresh').style.display='none'; return; }
-      document.getElementById('gateBox').style.display='none';
-      document.getElementById('dashBox').style.display='block';
+      var g=document.getElementById('gateBox'), d=document.getElementById('dashBox');
+      if(!res.ok){
+        g.style.display='block'; d.style.display='none'; d.classList.remove('on');
+        document.getElementById('btnRefresh').style.display='none';
+        document.getElementById('btnAdmLogout').style.display='none';
+        return;
+      }
+      g.style.display='none';
+      d.style.display='block';
+      d.classList.add('on');
       document.getElementById('btnRefresh').style.display='inline-block';
+      document.getElementById('btnAdmLogout').style.display='inline-block';
       document.getElementById('kLive').textContent=String(res.d.live_total||0);
       document.getElementById('kSplit').textContent=(res.d.live_web||0)+' Web • '+(res.d.live_apk||0)+' APK';
       document.getElementById('kTotal').textContent=String(res.d.total_users||0);
@@ -6352,26 +6670,73 @@ if _PSH_ADMIN_SLUG:
       render();
     });
   }
-  document.getElementById('bSend').addEventListener('click',function(){
+  var bSend=document.getElementById('bSend'), bOtp=document.getElementById('bOtp'), bName=document.getElementById('bName');
+  function sendAdmOtp(){
     setErr(''); aEmailVal=(document.getElementById('aEmail').value||'').trim().toLowerCase();
+    if(!aEmailVal || aEmailVal.indexOf('@')===-1){ setErr('Enter a valid admin email.'); return; }
+    btnBusy(bSend, true, 'Sending OTP...');
     fetch(BASE+'/send_otp',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:aEmailVal})})
       .then(function(r){return r.json().then(function(j){return {ok:r.ok,d:j};});})
-      .then(function(res){ if(!res.ok){setErr(res.d.error||'Denied');return;} document.getElementById('s1').style.display='none'; document.getElementById('s2').style.display='block'; });
-  });
-  document.getElementById('bOtp').addEventListener('click',function(){
+      .then(function(res){
+        if(!res.ok){ btnBusy(bSend, false, 'Send Admin OTP'); setErr(res.d.error||'Denied'); return; }
+        btnOk(bSend, 'OTP Sent');
+        document.getElementById('aSentNote').textContent='6-digit code sent to '+aEmailVal+'.';
+        document.getElementById('aOtp').value='';
+        setTimeout(function(){ btnBusy(bSend, false, 'Send Admin OTP'); goStep(2, 'fwd'); }, 280);
+      })
+      .catch(function(){ btnBusy(bSend, false, 'Send Admin OTP'); setErr('Network error.'); });
+  }
+  function verifyAdmOtp(){
     setErr('');
-    fetch(BASE+'/verify_otp',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:aEmailVal,code:(document.getElementById('aOtp').value||'').trim()})})
+    var code=(document.getElementById('aOtp').value||'').replace(/\D/g,'').trim();
+    if(code.length!==6){ setErr('Enter the 6-digit OTP.'); return; }
+    btnBusy(bOtp, true, 'Verifying OTP...');
+    fetch(BASE+'/verify_otp',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:aEmailVal,code:code})})
       .then(function(r){return r.json().then(function(j){return {ok:r.ok,d:j};});})
-      .then(function(res){ if(!res.ok){setErr(res.d.error||'Invalid OTP');return;} document.getElementById('s2').style.display='none'; document.getElementById('s3').style.display='block'; });
-  });
-  document.getElementById('bName').addEventListener('click',function(){
+      .then(function(res){
+        if(!res.ok){ btnBusy(bOtp, false, 'Verify OTP &rarr;'); setErr(res.d.error||'Invalid OTP'); return; }
+        btnOk(bOtp, 'OTP Verified');
+        document.getElementById('aName').value='';
+        setTimeout(function(){ btnBusy(bOtp, false, 'Verify OTP &rarr;'); goStep(3, 'fwd'); }, 280);
+      })
+      .catch(function(){ btnBusy(bOtp, false, 'Verify OTP &rarr;'); setErr('Network error.'); });
+  }
+  function verifyAdmName(){
     setErr('');
-    fetch(BASE+'/verify_name',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:(document.getElementById('aName').value||'').trim()})})
+    var nm=(document.getElementById('aName').value||'').trim();
+    if(!nm){ setErr('Enter verification name.'); return; }
+    btnBusy(bName, true, 'Unlocking...');
+    fetch(BASE+'/verify_name',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:nm})})
       .then(function(r){return r.json().then(function(j){return {ok:r.ok,d:j};});})
-      .then(function(res){ if(!res.ok){setErr(res.d.error||'Verification failed');return;} loadUsers(); });
-  });
+      .then(function(res){
+        if(!res.ok){ btnBusy(bName, false, 'Unlock Admin Board'); setErr(res.d.error||'Verification failed'); return; }
+        btnOk(bName, 'Unlocked');
+        setTimeout(function(){ btnBusy(bName, false, 'Unlock Admin Board'); loadUsers(); }, 320);
+      })
+      .catch(function(){ btnBusy(bName, false, 'Unlock Admin Board'); setErr('Network error.'); });
+  }
+  bSend.addEventListener('click', sendAdmOtp);
+  bOtp.addEventListener('click', verifyAdmOtp);
+  bName.addEventListener('click', verifyAdmName);
+  document.getElementById('bBack1').addEventListener('click', function(){ goStep(1, 'back'); });
+  document.getElementById('aEmail').addEventListener('keydown', function(e){ if(e.key==='Enter'){ e.preventDefault(); sendAdmOtp(); } });
+  document.getElementById('aOtp').addEventListener('input', function(){ this.value=this.value.replace(/\D/g,'').slice(0,6); });
+  document.getElementById('aOtp').addEventListener('keydown', function(e){ if(e.key==='Enter'){ e.preventDefault(); verifyAdmOtp(); } });
+  document.getElementById('aName').addEventListener('keydown', function(e){ if(e.key==='Enter'){ e.preventDefault(); verifyAdmName(); } });
   document.getElementById('aSearch').addEventListener('input',render);
   document.getElementById('btnRefresh').addEventListener('click',loadUsers);
+  document.getElementById('btnAdmLogout').addEventListener('click',function(){
+    fetch(BASE+'/logout',{method:'POST',credentials:'include'}).finally(function(){
+      document.getElementById('dashBox').style.display='none';
+      document.getElementById('dashBox').classList.remove('on');
+      document.getElementById('btnRefresh').style.display='none';
+      document.getElementById('btnAdmLogout').style.display='none';
+      document.getElementById('gateBox').style.display='block';
+      document.getElementById('aOtp').value='';
+      document.getElementById('aName').value='';
+      goStep(1, 'back');
+    });
+  });
   document.getElementById('uList').addEventListener('click',function(e){
     var b=e.target.closest('[data-act]'); if(!b) return;
     fetch(BASE+'/moderate',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({uid:b.dataset.uid,action:b.dataset.act,hours:24})})
@@ -6558,6 +6923,28 @@ if _PSH_ADMIN_SLUG:
             return jsonify({'ok': True}), 200
         finally:
             conn.close()
+
+    @app.route('/api/_adm/' + _PSH_ADMIN_SLUG + '/logout', methods=['POST'])
+    def psh_adm_logout():
+        if _psh_is_apk_request():
+            return jsonify({'error': 'Forbidden'}), 403
+        _ensure_psh_auth_tables()
+        adm_tok = (request.cookies.get('psh_admin_sess') or '').strip()
+        step_tok = (request.cookies.get('psh_adm_step') or '').strip()
+        if adm_tok or step_tok:
+            conn = _psh_auth_db_connect()
+            try:
+                if adm_tok:
+                    _psh_auth_exec(conn, 'DELETE FROM psh_auth_sessions WHERE token_hash = %s AND is_admin = 1', (_psh_sha256(adm_tok),))
+                if step_tok:
+                    _psh_auth_exec(conn, 'DELETE FROM psh_auth_sessions WHERE token_hash = %s AND is_admin = 2', (_psh_sha256(step_tok),))
+                conn.commit()
+            finally:
+                conn.close()
+        resp = make_response(jsonify({'ok': True}), 200)
+        resp.set_cookie('psh_admin_sess', '', max_age=0, expires=0, httponly=True, secure=app.config['SESSION_COOKIE_SECURE'], samesite='Strict')
+        resp.set_cookie('psh_adm_step', '', max_age=0, expires=0, httponly=True, secure=app.config['SESSION_COOKIE_SECURE'], samesite='Strict')
+        return resp
 
 
 if __name__ == '__main__':
