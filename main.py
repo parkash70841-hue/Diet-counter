@@ -4796,7 +4796,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
             to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
         }
         #pshLiveOtpGate, #pshLiveBanGate {
-            position: fixed; inset: 0; z-index: 9500; display: flex;
+            position: fixed; inset: 0; z-index: 99999; display: flex;
             align-items: center; justify-content: center; padding: 1.1rem;
             background: radial-gradient(circle at 50% -10%, rgba(239,68,68,0.18), transparent 48%), #070709;
             backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
@@ -5003,6 +5003,19 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 }
             }, 1000);
         }
+        function setBootLocked(locked) {
+            var st = document.getElementById('pshAuthBootLock');
+            if (locked) {
+                if (!st) {
+                    st = document.createElement('style');
+                    st.id = 'pshAuthBootLock';
+                    st.textContent = 'header.app-header,main.page,section.page,nav.bottom-bar,#welcomeOverlay,#setupOverlay{visibility:hidden!important;opacity:0!important;pointer-events:none!important;}';
+                    document.head.appendChild(st);
+                }
+            } else if (st) {
+                st.remove();
+            }
+        }
         function syncAccountUi(u) {
             currentUser = u || null;
             var card = document.getElementById('pshAccountCard');
@@ -5035,6 +5048,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                     if (cIn) cIn.value = '';
                     setBtnLoading(document.getElementById('pshOtpSendBtn'), false, 'Send 6-Digit OTP');
                     setBtnLoading(document.getElementById('pshOtpVerifyBtn'), false, 'Verify & Continue');
+                    setBootLocked(true);
                     goUserStep(1, 'back');
                     if (gate) gate.classList.add('open');
                 });
@@ -5094,10 +5108,12 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                         return;
                     }
                     if (d && d.authenticated) {
+                        setBootLocked(false);
                         syncAccountUi({ name: d.name, email: d.email });
                         if (gate) gate.classList.remove('open');
                         startPresence();
                     } else {
+                        setBootLocked(true);
                         syncAccountUi(null);
                         if (gate) gate.classList.add('open');
                     }
@@ -5179,6 +5195,7 @@ HTML_TEMPLATE = r'''<!DOCTYPE html>
                 setBtnSuccess(btnVerify, 'Verified');
                 syncAccountUi({ name: (res.data && res.data.name) || name, email: (res.data && res.data.email) || email });
                 setTimeout(function() {
+                    setBootLocked(false);
                     if (gate) gate.classList.remove('open');
                     setBtnLoading(btnVerify, false, 'Verify & Continue');
                     startPresence();
@@ -5326,7 +5343,37 @@ def auth_logout():
 
 @app.route('/')
 def index():
-    resp = make_response(HTML_TEMPLATE, 200)
+    page_html = HTML_TEMPLATE
+    auth_state = 'guest'
+    try:
+        _ensure_psh_auth_tables()
+        conn = _psh_auth_db_connect()
+        try:
+            u = _psh_current_user(conn)
+            if u:
+                if u.get('status') in ('banned', 'suspended'):
+                    auth_state = 'restricted'
+                else:
+                    auth_state = 'authed'
+        finally:
+            conn.close()
+    except Exception:
+        auth_state = 'guest'
+
+    if auth_state != 'authed':
+        boot_lock_css = (
+            '<style id="pshAuthBootLock">'
+            'header.app-header,main.page,section.page,nav.bottom-bar,#welcomeOverlay,#setupOverlay'
+            '{visibility:hidden!important;opacity:0!important;pointer-events:none!important;}'
+            '</style></head>'
+        )
+        page_html = page_html.replace('</head>', boot_lock_css, 1)
+        if auth_state == 'restricted':
+            page_html = page_html.replace('<div id="pshLiveBanGate" ', '<div id="pshLiveBanGate" class="open" ', 1)
+        else:
+            page_html = page_html.replace('<div id="pshLiveOtpGate" ', '<div id="pshLiveOtpGate" class="open" ', 1)
+
+    resp = make_response(page_html, 200)
     resp.headers['Content-Type'] = 'text/html; charset=utf-8'
     resp.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
     resp.headers['Pragma'] = 'no-cache'
@@ -6160,15 +6207,18 @@ def _psh_gen_uid(conn):
 
 def _psh_send_brevo_otp(to_email, code, is_admin=False):
     import requests as _psh_requests
-    subj = 'PSH Diet Owner Verification Code' if is_admin else 'Your PSH Diet Verification Code'
-    text_body = f'Your PSH Diet verification code is: {code} (valid for 5 minutes).'
+    subj = 'PSH Diet Admin Sign-in Code' if is_admin else 'PSH Diet Sign-in Code'
+    text_body = (
+        f'Hi,\n\nYour PSH Diet 6-digit login code is: {code}\n\n'
+        'This code is valid for 5 minutes. If you did not request this, you can ignore this message.\n\n'
+        '— PSH Diet (prksh.fitness)'
+    )
     html_body = (
-        "<div style='font-family:system-ui,sans-serif;background:#09090b;color:#fafafa;padding:24px;border-radius:14px;'>"
-        "<div style='font-size:12px;letter-spacing:1.5px;color:#fca5a5;font-weight:800;text-transform:uppercase;'>PSH DIET</div>"
-        f"<h2 style='margin:8px 0 12px;color:#ffffff;'>{subj}</h2>"
-        "<p style='color:#d4d4d8;font-size:14px;'>Use this 6-digit code to verify your sign-in. It expires in 5 minutes.</p>"
-        f"<div style='font-size:30px;font-weight:900;letter-spacing:6px;color:#ef4444;background:#141417;padding:14px 18px;border-radius:10px;display:inline-block;margin:10px 0;'>{code}</div>"
-        "<p style='color:#71717a;font-size:12px;margin-top:14px;'>If you did not request this code, you can safely ignore this email.</p>"
+        "<div style='font-family:Arial,sans-serif;color:#111111;background:#ffffff;padding:18px;line-height:1.5;'>"
+        "<p style='margin:0 0 10px;'>Hi,</p>"
+        f"<p style='margin:0 0 12px;'>Your PSH Diet 6-digit login code is: <strong style='font-size:20px;letter-spacing:3px;'>{code}</strong></p>"
+        "<p style='margin:0 0 12px;color:#555555;font-size:13px;'>This code is valid for 5 minutes. If you did not request this, you can ignore this email.</p>"
+        "<p style='margin:0;color:#555555;font-size:13px;'>— PSH Diet</p>"
         "</div>"
     )
 
