@@ -5942,10 +5942,10 @@ def _psh_gen_uid(conn):
     return 'PSH-' + _psh_secrets.token_hex(4).upper()
 
 def _psh_send_brevo_otp(to_email, code, is_admin=False):
-    api_key = os.environ.get('BREVO_API_KEY', '').strip()
-    sender_email = (os.environ.get('OTP_SENDER_EMAIL', '').strip() or os.environ.get('ADMIN_EMAIL', '').strip())
-    if not api_key or not sender_email:
-        return False, 'Email OTP service is not configured yet on the server.'
+    import smtplib
+    from email.mime.multipart import MIMEMultipart
+    from email.mime.text import MIMEText
+
     subj = 'PSH Diet Owner Verification Code' if is_admin else 'Your PSH Diet Verification Code'
     html_body = (
         "<div style='font-family:system-ui,sans-serif;background:#09090b;color:#fafafa;padding:24px;border-radius:14px;'>"
@@ -5956,6 +5956,32 @@ def _psh_send_brevo_otp(to_email, code, is_admin=False):
         "<p style='color:#71717a;font-size:12px;margin-top:14px;'>If you did not request this code, you can safely ignore this email.</p>"
         "</div>"
     )
+
+    # Option 1 (Instant Primary Inbox): Gmail App Password over SSL 465 if configured
+    gmail_user = os.environ.get('GMAIL_USER', '').strip()
+    gmail_pass = os.environ.get('GMAIL_APP_PASSWORD', '').strip().replace(' ', '')
+    if gmail_user and gmail_pass:
+        try:
+            msg = MIMEMultipart('alternative')
+            msg['Subject'] = subj
+            msg['From'] = f'PSH Diet <{gmail_user}>'
+            msg['To'] = to_email
+            msg.attach(MIMEText(f'Your PSH Diet verification code is: {code} (valid 5 minutes).', 'plain'))
+            msg.attach(MIMEText(html_body, 'html'))
+            with smtplib.SMTP_SSL('smtp.gmail.com', 465, timeout=12) as server:
+                server.login(gmail_user, gmail_pass)
+                server.sendmail(gmail_user, [to_email], msg.as_string())
+            logging.info('OTP sent via Gmail SMTP_SSL to %s', to_email)
+            return True, ''
+        except Exception as e:
+            logging.error('Gmail SMTP error: %s', e)
+            # Fall through to Brevo if configured
+
+    # Option 2: Brevo Transactional API
+    api_key = os.environ.get('BREVO_API_KEY', '').strip()
+    sender_email = (os.environ.get('OTP_SENDER_EMAIL', '').strip() or gmail_user or os.environ.get('ADMIN_EMAIL', '').strip())
+    if not api_key or not sender_email:
+        return False, 'Email OTP service is not configured yet on the server.'
     payload = json.dumps({
         'sender': {'name': 'PSH Diet', 'email': sender_email},
         'to': [{'email': to_email}],
@@ -5970,6 +5996,8 @@ def _psh_send_brevo_otp(to_email, code, is_admin=False):
     )
     try:
         with _psh_urlreq.urlopen(req, timeout=12) as resp:
+            body_txt = resp.read().decode('utf-8', 'ignore')
+            logging.info('Brevo API status=%s body=%s to=%s', resp.status, body_txt[:160], to_email)
             if 200 <= resp.status < 300:
                 return True, ''
             return False, 'Email provider returned status ' + str(resp.status)
