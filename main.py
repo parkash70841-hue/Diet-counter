@@ -5942,7 +5942,7 @@ def _psh_gen_uid(conn):
     return 'PSH-' + _psh_secrets.token_hex(4).upper()
 
 def _psh_send_brevo_otp(to_email, code, is_admin=False):
-    import base64 as _b64
+    import requests as _psh_requests
     subj = 'PSH Diet Owner Verification Code' if is_admin else 'Your PSH Diet Verification Code'
     text_body = f'Your PSH Diet verification code is: {code} (valid for 5 minutes).'
     html_body = (
@@ -5968,106 +5968,66 @@ def _psh_send_brevo_otp(to_email, code, is_admin=False):
     if gas_url and gas_secret:
         attempted.append('gmail_https')
         try:
-            gas_payload = json.dumps({
-                'secret': gas_secret,
-                'to': to_email,
-                'subject': subj,
-                'text': text_body,
-                'html': html_body,
-                'sender_name': 'PSH Diet'
-            }).encode('utf-8')
-            gas_req = _psh_urlreq.Request(
+            r = _psh_requests.post(
                 gas_url,
-                data=gas_payload,
+                json={
+                    'secret': gas_secret,
+                    'to': to_email,
+                    'subject': subj,
+                    'text': text_body,
+                    'html': html_body,
+                    'sender_name': 'PSH Diet'
+                },
                 headers={'Content-Type': 'application/json', 'Accept': 'application/json'},
-                method='POST'
+                timeout=15,
+                allow_redirects=True
             )
-            with _psh_urlreq.urlopen(gas_req, timeout=14) as resp:
-                raw = resp.read().decode('utf-8', 'ignore')
-                logging.info('GAS Gmail HTTPS status=%s body=%s to=%s', resp.status, raw[:180], to_email)
-                try:
-                    jdata = json.loads(raw)
-                except Exception:
-                    jdata = {}
-                if 200 <= resp.status < 300 and jdata.get('ok') is True:
-                    return True, ''
-                last_err = 'Gmail bridge error: ' + str(jdata.get('error') or resp.status)
-                logging.warning('GAS Gmail HTTPS failover triggered: %s', last_err)
+            raw = (r.text or '').strip()
+            print(f'[OTP] GAS status={r.status_code} body={raw[:160]}', flush=True)
+            try:
+                jdata = r.json()
+            except Exception:
+                jdata = {}
+            if 200 <= r.status_code < 300 and isinstance(jdata, dict) and jdata.get('ok') is True:
+                return True, ''
+            if raw.lower().startswith('<!doctype') or '<html' in raw.lower():
+                last_err = 'Gmail script returned HTML (set Web app access to Anyone)'
+            else:
+                last_err = 'Gmail bridge error: ' + str((jdata.get('error') if isinstance(jdata, dict) else '') or r.status_code)
+            print(f'[OTP] GAS failover triggered: {last_err}', flush=True)
         except Exception as e:
             last_err = 'Gmail bridge unreachable'
-            logging.warning('GAS Gmail HTTPS exception (failing over): %s', e)
+            print(f'[OTP] GAS exception (failing over): {e}', flush=True)
+    else:
+        print(f'[OTP] GAS skipped (url_set={bool(gas_url)} secret_set={bool(gas_secret)})', flush=True)
 
-    # Provider 2 (Optional Middle Failover): Mailjet HTTPS API (~200/day free, port 443)
-    mj_key = os.environ.get('MAILJET_API_KEY', '').strip()
-    mj_sec = os.environ.get('MAILJET_SECRET_KEY', '').strip()
-    if mj_key and mj_sec and sender_email:
-        attempted.append('mailjet')
-        try:
-            mj_auth = _b64.b64encode(f'{mj_key}:{mj_sec}'.encode('utf-8')).decode('ascii')
-            mj_payload = json.dumps({
-                'Messages': [{
-                    'From': {'Email': sender_email, 'Name': 'PSH Diet'},
-                    'To': [{'Email': to_email}],
-                    'Subject': subj,
-                    'TextPart': text_body,
-                    'HTMLPart': html_body
-                }]
-            }).encode('utf-8')
-            mj_req = _psh_urlreq.Request(
-                'https://api.mailjet.com/v3.1/send',
-                data=mj_payload,
-                headers={
-                    'Authorization': 'Basic ' + mj_auth,
-                    'Content-Type': 'application/json',
-                    'Accept': 'application/json'
-                },
-                method='POST'
-            )
-            with _psh_urlreq.urlopen(mj_req, timeout=12) as resp:
-                raw = resp.read().decode('utf-8', 'ignore')
-                logging.info('Mailjet API status=%s body=%s to=%s', resp.status, raw[:180], to_email)
-                if 200 <= resp.status < 300:
-                    return True, ''
-                last_err = 'Mailjet returned status ' + str(resp.status)
-                logging.warning('Mailjet failover triggered: %s', last_err)
-        except _psh_urlerr.HTTPError as e:
-            err_body = e.read().decode('utf-8', 'ignore')
-            last_err = f'Mailjet HTTP {e.code}'
-            logging.warning('Mailjet HTTP error %s (failing over): %s', e.code, err_body[:180])
-        except Exception as e:
-            last_err = 'Mailjet connection error'
-            logging.warning('Mailjet exception (failing over): %s', e)
-
-    # Provider 3 (Backup Failover): Brevo Transactional HTTPS API (~300/day free, port 443)
+    # Provider 2 (Automatic Failover): Brevo Transactional HTTPS API (~300/day free, port 443)
     api_key = os.environ.get('BREVO_API_KEY', '').strip()
     if api_key and sender_email:
         attempted.append('brevo')
-        payload = json.dumps({
-            'sender': {'name': 'PSH Diet', 'email': sender_email},
-            'to': [{'email': to_email}],
-            'subject': subj,
-            'textContent': text_body,
-            'htmlContent': html_body
-        }).encode('utf-8')
-        req = _psh_urlreq.Request(
-            'https://api.brevo.com/v3/smtp/email',
-            data=payload,
-            headers={'api-key': api_key, 'Content-Type': 'application/json', 'Accept': 'application/json'},
-            method='POST'
-        )
         try:
-            with _psh_urlreq.urlopen(req, timeout=12) as resp:
-                body_txt = resp.read().decode('utf-8', 'ignore')
-                logging.info('Brevo API status=%s body=%s to=%s', resp.status, body_txt[:180], to_email)
-                if 200 <= resp.status < 300:
-                    return True, ''
-                last_err = 'Brevo returned status ' + str(resp.status)
-        except _psh_urlerr.HTTPError as e:
-            logging.error('Brevo HTTP error %s: %s', e.code, e.read().decode('utf-8', 'ignore')[:180])
-            last_err = 'Could not deliver OTP email. Check sender verification.'
+            r = _psh_requests.post(
+                'https://api.brevo.com/v3/smtp/email',
+                json={
+                    'sender': {'name': 'PSH Diet', 'email': sender_email},
+                    'to': [{'email': to_email}],
+                    'subject': subj,
+                    'textContent': text_body,
+                    'htmlContent': html_body
+                },
+                headers={'api-key': api_key, 'Content-Type': 'application/json', 'Accept': 'application/json'},
+                timeout=15
+            )
+            raw = (r.text or '').strip()
+            print(f'[OTP] Brevo status={r.status_code} body={raw[:160]}', flush=True)
+            if 200 <= r.status_code < 300:
+                return True, ''
+            last_err = f'Brevo returned status {r.status_code}'
         except Exception as e:
-            logging.error('Brevo send error: %s', e)
+            print(f'[OTP] Brevo exception: {e}', flush=True)
             last_err = 'Could not connect to email service.'
+    else:
+        print(f'[OTP] Brevo skipped (key_set={bool(api_key)} sender_set={bool(sender_email)})', flush=True)
 
     if not attempted:
         return False, 'Email OTP service is not configured yet on the server.'
